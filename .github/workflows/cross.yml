@@ -307,7 +307,7 @@ jobs:
   integration-tests:
     strategy:
       matrix:
-        os: [ macos-14, macos-latest, windows-latest, ubuntu-latest ]
+        os: [ macos-15, macos-latest, windows-latest, ubuntu-latest ]
 
     runs-on: ${{ matrix.os }}
     needs:
