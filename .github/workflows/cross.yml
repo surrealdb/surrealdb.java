@@ -27,8 +27,7 @@ jobs:
             ndk: x86_64
           - target: aarch64-linux-android
             ndk: arm64-v8a
-          - target: i686-linux-android
-            ndk: x86
+          # i686-linux-android is left out until SurrealDB 4.0.2: surrealdb-types 4.0.1 fails its 24-byte size check for Number on i686 System V.
           - target: armv7-linux-androideabi
             ndk: armeabi-v7a
 
@@ -76,9 +75,7 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             linker: CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
             apt-get: gcc-aarch64-linux-gnu
-          - target: i686-unknown-linux-gnu
-            linker: CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc
-            apt-get: gcc-multilib
+          # i686-unknown-linux-gnu is left out until SurrealDB 4.0.2: surrealdb-types 4.0.1 fails its 24-byte size check for Number on i686 System V.
           - target: armv7-unknown-linux-gnueabihf
             linker: CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
             apt-get: gcc-arm-linux-gnueabihf
@@ -208,14 +205,13 @@ jobs:
       - name: Gradle
         run: chmod +x gradlew
 
+      # The android_32 and linux_32 natives are left out until SurrealDB 4.0.2: surrealdb-types 4.0.1 fails its 24-byte size check for Number on i686 System V.
       - name: Create directories for artifacts
         run: |
           mkdir -p src/main/resources/natives/android_64
-          mkdir -p src/main/resources/natives/android_32
           mkdir -p src/main/resources/natives/android_arm64
           mkdir -p src/main/resources/natives/android_arm32
           mkdir -p src/main/resources/natives/linux_64
-          mkdir -p src/main/resources/natives/linux_32
           mkdir -p src/main/resources/natives/linux_arm64
           mkdir -p src/main/resources/natives/linux_arm32
           mkdir -p src/main/resources/natives/osx_64
@@ -229,11 +225,7 @@ jobs:
           name: x86_64-linux-android
           path: src/main/resources/natives/android_64
 
-      - name: Download Android 32 intel
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: i686-linux-android
-          path: src/main/resources/natives/android_32
+      # Download Android 32 intel (i686-linux-android) is left out until SurrealDB 4.0.2: surrealdb-types 4.0.1 fails its 24-byte size check for Number on i686 System V.
 
       - name: Download Android 64 arm
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -253,12 +245,7 @@ jobs:
           name: x86_64-unknown-linux-gnu
           path: src/main/resources/natives/linux_64
 
-      - name: Download Linux 32 intel
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        continue-on-error: true
-        with:
-          name: i686-unknown-linux-gnu
-          path: src/main/resources/natives/linux_32
+      # Download Linux 32 intel (i686-unknown-linux-gnu) is left out until SurrealDB 4.0.2: surrealdb-types 4.0.1 fails its 24-byte size check for Number on i686 System V.
 
       - name: Download Linux 64 arm
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

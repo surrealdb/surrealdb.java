@@ -6,6 +6,7 @@
 - Read sized numbers: `Value.isLong()`/`getLong()` work for every integer kind that fits a `long`, and `isDouble()`/`getDouble()` for `f16`, `f32` and `float`. A `u64` above `Long.MAX_VALUE` is never reported as a long (`getLong()` throws); use the new `isBigInteger()`/`getBigInteger()`. The new `Value.isNumber()` and `Value.getNumberType()` (a `NumberType` enum) expose the exact kind. POJO and record conversion fills `byte`, `short`, `int`, `long`, `float`, `double` and `BigInteger` fields from any numeric kind.
 - Read the new SurrealDB 4.0 `bigdecimal` kind: `Value.isBigDecimal()`/`getBigDecimal()` accept it like `decimal`, and `NumberType.BIGDECIMAL` identifies it.
 - Write sized numbers with the explicit `ValueMut.createI8/U8/I16/U16/I32/U32/U64/F16/F32` factories, which validate unsigned ranges. Existing Java types still map to `int` and `float`.
+- The 32-bit x86 Linux and Android natives (`linux_32`, `android_32`) are not included until SurrealDB 4.0.2, because the `surrealdb-types` 4.0.1 crate does not compile on i686 System V. Windows i686 and the other targets are unchanged.
 - Run CI against the SurrealDB 4.0.1 server (the `surrealdb/surrealdb` Docker Hub image on Linux, the release tarball from download.surrealdb.com on macOS) and against the latest 3.x patch of each minor (v3.1.6, v3.2.6, v3.3.5) on JDK 17.
 
 ## [2.2.0] - 2026-11-03
