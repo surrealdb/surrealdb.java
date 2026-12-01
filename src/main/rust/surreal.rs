@@ -904,11 +904,11 @@ fn check_table_name(table: &str) -> StdResult<(), SurrealError> {
 }
 
 /// Checks that `name` is a plain SurrealQL function path (`fn::greet`, `string::len`,
-/// `fn::my::nested`, optionally versioned as `ml::model<1.0.0>`). Function names cannot be bound as parameters, so anything that
+/// `fn::my::nested`, optionally versioned as `silo::acme::geo<1.0.0>`). Function names cannot be bound as parameters, so anything that
 /// is not a sequence of identifier segments joined by `::` is rejected rather than
 /// spliced into the query.
 fn check_function_name(name: &str) -> StdResult<(), SurrealError> {
-    // An optional version suffix, e.g. `ml::model<1.0.0>`, is runs of digits joined by dots.
+    // An optional version suffix, e.g. `silo::acme::geo<1.0.0>`, is runs of digits joined by dots.
     let path = match name.strip_suffix('>').and_then(|n| n.split_once('<')) {
         Some((path, version))
             if version

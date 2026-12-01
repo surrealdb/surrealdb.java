@@ -245,9 +245,13 @@ public class Surreal extends Native implements AutoCloseable {
 	 * query.
 	 *
 	 * @param name
-	 *            the function name (e.g. "array::add" or "array::add&lt;1.0.0&gt;"
-	 *            for a version). Only identifier segments joined by {@code ::} are
-	 *            accepted; anything else is rejected rather than sent.
+	 *            the function name (e.g. "array::add"), optionally with a version
+	 *            suffix that selects the version of the function (e.g.
+	 *            "silo::acme::geo&lt;1.0.0&gt;", an experimental Surrealism
+	 *            package function that needs the Surrealism capability on the
+	 *            server). The version has the form major.minor.patch. Only identifier
+	 *            segments joined by {@code ::} are accepted; anything else is
+	 *            rejected rather than sent.
 	 * @param args
 	 *            the arguments to pass to the function (converted to Surreal
 	 *            values)
