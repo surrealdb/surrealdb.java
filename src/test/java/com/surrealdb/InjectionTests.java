@@ -201,7 +201,8 @@ public class InjectionTests {
 			surreal.query("CREATE victim:1");
 			// A well-formed version passes the name check and reaches the server, which
 			// has no such function.
-			final SurrealException e = assertThrows(SurrealException.class, () -> surreal.run("silo::acme::geo<1.0.0>"));
+			final SurrealException e = assertThrows(SurrealException.class,
+					() -> surreal.run("silo::acme::geo<1.0.0>"));
 			assertFalse(e.getMessage().startsWith("Invalid function name"), e.getMessage());
 			// SurrealQL hidden in the version is refused before anything is sent.
 			assertThrows(SurrealException.class,
