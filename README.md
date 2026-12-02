@@ -43,7 +43,8 @@ View the SDK documentation [here](https://surrealdb.com/docs/integration/librari
 - A thread-safe native JAVA client for SurrealDB.
 - Simple API: [see docs](https://surrealdb.com/docs/integration/libraries/java).
 - Support of 'memory' (embedded SurrealDB).
-- Support of remote connection to SurrealDB.
+- Support of remote connection to SurrealDB. The 3.x driver is built on SurrealDB 4.0 and works with 4.0.x servers; it is also tested against servers 3.1, 3.2 and 3.3. Use the 2.x driver line for 3.x-only setups.
+- Embedded persistence with `surrealkv://`. The embedded RocksDB engine (`rocksdb://`) of driver 2.2.0 is not available, because SurrealDB 4.0 does not ship it.
 - Mutable POJOs (Java 8+) and immutable `record` classes (JDK 16+) for `create` / `select`.
 - All geometry types (Point, LineString, Polygon, their multi-variants, and GeometryCollection) for reading and writing.
 - Sized number kinds (`i8` ... `u64`, `f16`, `f32`) for reading and writing against SurrealDB 4.0.
@@ -73,7 +74,7 @@ Gradle:
 
 ```groovy
 ext {
-    surrealdbVersion = "2.2.0"
+    surrealdbVersion = "3.0.0"
 }
 
 dependencies {
@@ -87,13 +88,13 @@ Maven:
 <dependency>
     <groupId>com.surrealdb</groupId>
     <artifactId>surrealdb</artifactId>
-    <version>2.2.0</version>
+    <version>3.0.0</version>
 </dependency>
 ```
 
 ### Snapshot release
 
-Published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main`. Use it to try out unreleased changes.
+Snapshots of the next version are published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main` while `build.gradle` has a `-SNAPSHOT` version. Use them to try out unreleased changes; replace `X.Y.Z-SNAPSHOT` below with that version. 3.0.0 is a regular release, so use the stable release above for it.
 
 Gradle:
 
@@ -107,7 +108,7 @@ repositories {
 }
 
 ext {
-    surrealdbVersion = "3.0.0-SNAPSHOT"
+    surrealdbVersion = "X.Y.Z-SNAPSHOT"
 }
 
 dependencies {
@@ -130,7 +131,7 @@ Maven:
 <dependency>
     <groupId>com.surrealdb</groupId>
     <artifactId>surrealdb</artifactId>
-    <version>3.0.0-SNAPSHOT</version>
+    <version>X.Y.Z-SNAPSHOT</version>
 </dependency>
 ```
 

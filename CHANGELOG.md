@@ -1,6 +1,13 @@
 # Changelog
 
-## [Unreleased] - 3.0.0
+## [3.0.0] - 2026-12-02
+
+### Migrating from 2.x
+- **Embedded RocksDB is removed.** SurrealDB 4.0 no longer ships it, so `rocksdb://` fails. Use `surrealkv://` for a persistent embedded database, or `memory` for an in-memory one.
+- **Sized numbers.** `Value` reads `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `u64`, `f16`, `f32` and `bigdecimal`: `isLong()`/`getLong()` and `isDouble()`/`getDouble()` cover every kind that fits, `isBigInteger()`/`getBigInteger()` cover a `u64` above `Long.MAX_VALUE`, and `getNumberType()` returns the exact kind. Write them with the `ValueMut.createI8` ... `createF32` factories. Existing Java types still write `int` and `float`. Over a remote connection, sized values you bind are widened by the server (sized integers become `int`, floats become `float`, a `u64` above `Long.MAX_VALUE` becomes `decimal`), while results keep their kind. A `TYPE u8` (etc.) schema field stores the sized kind again.
+- **Server compatibility.** The driver is built on the `surrealdb` crate 4.0.2 and works with SurrealDB 4.0.x servers. It is also tested against 3.1.6, 3.2.6 and 3.3.5 servers. Stay on driver 2.x if you need the 3.x engine embedded.
+
+### Changes
 - Build on SurrealDB 4.0.2 (the `surrealdb` crate from crates.io). The embedded engine is now SurrealDB 4.0 and the SDK still connects to 3.x and 4.x servers (the crate accepts servers from 3.0.0-alpha.1 up to, but excluding, 5.0.0).
 - Breaking: RocksDB (`rocksdb://`) is no longer available, because the 4.0 crate has no RocksDB backend. Use `surrealkv://` for a persistent embedded database. The `kv-rocksdb` and `portable` Cargo features are removed, and the 32-bit and Android native libraries are built with the default features like every other target.
 - Read sized numbers: `Value.isLong()`/`getLong()` work for every integer kind that fits a `long`, and `isDouble()`/`getDouble()` for `f16`, `f32` and `float`. A `u64` above `Long.MAX_VALUE` is never reported as a long (`getLong()` throws); use the new `isBigInteger()`/`getBigInteger()`. The new `Value.isNumber()` and `Value.getNumberType()` (a `NumberType` enum) expose the exact kind. POJO and record conversion fills `byte`, `short`, `int`, `long`, `float`, `double` and `BigInteger` fields from any numeric kind.
