@@ -8,7 +8,7 @@ description: >
 
 inputs:
   version:
-    description: SurrealDB version, with the leading v (for example v4.0.1).
+    description: SurrealDB version, with the leading v (for example v4.0.2).
     required: true
 
 runs:

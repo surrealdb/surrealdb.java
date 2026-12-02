@@ -44,7 +44,7 @@ jobs:
       - name: Start SurrealDB
         uses: ./.github/actions/start-surrealdb
         with:
-          version: v4.0.1
+          version: v4.0.2
 
       - name: Clean
         run: ./gradlew -i clean
