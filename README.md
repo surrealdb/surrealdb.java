@@ -43,7 +43,7 @@ View the SDK documentation [here](https://surrealdb.com/docs/integration/librari
 - A thread-safe native JAVA client for SurrealDB.
 - Simple API: [see docs](https://surrealdb.com/docs/integration/libraries/java).
 - Support of 'memory' (embedded SurrealDB).
-- Support of remote connection to SurrealDB. The 3.x driver is built on SurrealDB 4.0 and works with 4.0.x servers; it is also tested against servers 3.1, 3.2 and 3.3. Use the 2.x driver line for 3.x-only setups.
+- Support of remote connection to SurrealDB. The 3.x driver is built on SurrealDB 4.0 and works with 4.0.x servers; it is also tested against servers 3.1, 3.2 and 3.3. Stay on the 2.x driver line if you need the SurrealDB 3.x embedded engine or RocksDB.
 - Embedded persistence with `surrealkv://`. The embedded RocksDB engine (`rocksdb://`) of driver 2.2.0 is not available, because SurrealDB 4.0 does not ship it.
 - Mutable POJOs (Java 8+) and immutable `record` classes (JDK 16+) for `create` / `select`.
 - All geometry types (Point, LineString, Polygon, their multi-variants, and GeometryCollection) for reading and writing.
