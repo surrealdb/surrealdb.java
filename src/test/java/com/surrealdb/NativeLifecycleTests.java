@@ -450,12 +450,12 @@ public class NativeLifecycleTests {
 			params.put("d", unsupported);
 			assertThrows(RuntimeException.class, () -> surreal.query("RETURN $a", params));
 			// Same through varargs contents.
-			assertThrows(RuntimeException.class, () -> surreal.create("person", Collections.singletonMap("k", "v"),
-					callerOwned, java.math.BigInteger.ONE));
+			assertThrows(RuntimeException.class,
+					() -> surreal.create("person", Collections.singletonMap("k", "v"), callerOwned, unsupported));
 			// And inside a nested Collection, Map, and Optional.
 			final Map<String, java.lang.Object> nested = new LinkedHashMap<>();
 			nested.put("ok", callerOwned);
-			nested.put("list", Arrays.asList("a", callerOwned, java.util.Optional.of(java.math.BigInteger.ONE)));
+			nested.put("list", Arrays.asList("a", callerOwned, java.util.Optional.of(unsupported)));
 			assertThrows(RuntimeException.class,
 					() -> surreal.query("RETURN $n", Collections.singletonMap("n", nested)));
 			final Map<String, java.lang.Object> badMap = new LinkedHashMap<>();

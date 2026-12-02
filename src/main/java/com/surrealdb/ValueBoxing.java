@@ -1,6 +1,7 @@
 package com.surrealdb;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -44,6 +45,18 @@ final class ValueBoxing {
 		}
 	}
 
+	/**
+	 * A BigInteger that fits a long is written as an int, like every other Java
+	 * integer type. A larger one is written as a decimal, which keeps its exact
+	 * value on every server version.
+	 */
+	static ValueMut boxBigInteger(BigInteger big) {
+		if (big.bitLength() <= 63) {
+			return ValueMut.createLong(big.longValue());
+		}
+		return ValueMut.createBigDecimal(new BigDecimal(big));
+	}
+
 	static ValueMut box(java.lang.Object e) {
 		if (e == null) {
 			return ValueMut.createNull();
@@ -74,6 +87,9 @@ final class ValueBoxing {
 		}
 		if (e instanceof BigDecimal) {
 			return ValueMut.createBigDecimal((BigDecimal) e);
+		}
+		if (e instanceof BigInteger) {
+			return boxBigInteger((BigInteger) e);
 		}
 		if (e instanceof UUID) {
 			return ValueMut.createUuid((UUID) e);

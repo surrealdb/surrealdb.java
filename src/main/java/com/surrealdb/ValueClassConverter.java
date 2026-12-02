@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -154,6 +155,17 @@ class ValueClassConverter<T> {
 				return big;
 			}
 			throw new SurrealException("Value " + big + " does not fit in " + type.getName());
+		}
+		if (value.isBigDecimal() && type == BigInteger.class) {
+			// A decimal holds a u64 above Long.MAX_VALUE on servers that widen it, and a
+			// large BigInteger is written as a decimal. Only an integral value converts.
+			final BigDecimal decimal = value.getBigDecimal();
+			try {
+				return decimal.toBigIntegerExact();
+			} catch (ArithmeticException e) {
+				throw new SurrealException("Value " + decimal.toPlainString()
+						+ " is not an integer, so it does not fit in " + type.getName());
+			}
 		}
 		if (value.isRecordId()) {
 			if (type == Id.class) {

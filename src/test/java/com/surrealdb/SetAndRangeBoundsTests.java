@@ -1,6 +1,5 @@
 package com.surrealdb;
 
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -281,7 +280,8 @@ public class SetAndRangeBoundsTests {
 			final ValueMut kept = ValueMut.createLong(1L);
 			// The converted elements before the failing one are freed, and the caller's
 			// value is untouched.
-			assertThrows(SurrealException.class, () -> ValueMut.createSet(Arrays.asList(kept, 2L, BigInteger.ONE)));
+			assertThrows(SurrealException.class,
+					() -> ValueMut.createSet(Arrays.asList(kept, 2L, new java.lang.Object())));
 			assertEquals("1", kept.toString());
 			// Later calls still work.
 			final ValueMut set = ValueMut.createSet(Arrays.asList(kept, 2L));

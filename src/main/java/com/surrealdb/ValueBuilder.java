@@ -52,6 +52,9 @@ class ValueBuilder {
 		if (object instanceof Short) {
 			return ValueMut.createLong((Short) object);
 		}
+		if (object instanceof Byte) {
+			return ValueMut.createLong((Byte) object);
+		}
 		if (object instanceof Boolean) {
 			return ValueMut.createBoolean((Boolean) object);
 		}
@@ -77,7 +80,7 @@ class ValueBuilder {
 			return ValueMut.createDatetime((java.util.Date) object);
 		}
 		if (object instanceof BigInteger) {
-			throw new SurrealException("Type not supported: " + object.getClass().getCanonicalName());
+			return ValueBoxing.boxBigInteger((BigInteger) object);
 		}
 		if (object instanceof Collection) {
 			final List<ValueMut> values = convertElements((Collection<?>) object);

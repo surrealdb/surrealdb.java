@@ -250,6 +250,84 @@ public class SizedNumberTests {
 		}
 	}
 
+	@Test
+	void pojoBigIntegerFieldReadsAnIntegralDecimal() {
+		try (final Surreal surreal = connect()) {
+			// A u64 above Long.MAX_VALUE arrives as a decimal from servers that widen it.
+			final SizedNumbers big = eval(surreal, "{ bigInteger: <decimal> \"18446744073709551615\" }")
+					.get(SizedNumbers.class);
+			assertEquals(U64_MAX, big.bigInteger);
+			final SizedNumbers small = eval(surreal, "{ bigInteger: <decimal> 5 }").get(SizedNumbers.class);
+			assertEquals(BigInteger.valueOf(5), small.bigInteger);
+			final Value fractional = eval(surreal, "{ bigInteger: <decimal> 1.5 }");
+			final SurrealException e = assertThrows(SurrealException.class, () -> fractional.get(SizedNumbers.class));
+			assertTrue(e.getMessage().contains("1.5"), e.getMessage());
+		}
+	}
+
+	@Test
+	void pojoByteAndBigIntegerFieldsRoundTripEmbedded() {
+		try (final Surreal surreal = connect()) {
+			pojoByteAndBigIntegerRoundTrip(surreal);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"ws", "http"})
+	void pojoByteAndBigIntegerFieldsRoundTripRemote(final String protocol) {
+		final String url = protocol.equals("ws") ? TestServer.WS_URL : TestServer.HTTP_URL;
+		try (final Surreal surreal = TestServer.connect(url)) {
+			Assumptions.assumeTrue(Surreal.atLeast(surreal.version(), 4, 0), "sized numbers need server 4.0+");
+			pojoByteAndBigIntegerRoundTrip(surreal);
+		}
+	}
+
+	private static void pojoByteAndBigIntegerRoundTrip(final Surreal surreal) {
+		final java.lang.Object[][] cases = {{BigInteger.valueOf(42), "int"},
+				{BigInteger.valueOf(Long.MAX_VALUE), "int"}, {BigInteger.valueOf(Long.MIN_VALUE), "int"},
+				{U64_MAX, "decimal"}, {BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE), "decimal"}};
+		long id = 0;
+		for (final java.lang.Object[] c : cases) {
+			final SizedNumbers in = new SizedNumbers();
+			in.bytePrimitive = (byte) -5;
+			in.byteObject = (byte) 100;
+			in.bigInteger = (BigInteger) c[0];
+			id++;
+			surreal.create(SizedNumbers.class, new RecordId("sized_pojo", id), in);
+			final Value row = surreal.query("SELECT * FROM ONLY sized_pojo:" + id).take(0);
+			final SizedNumbers out = row.get(SizedNumbers.class);
+			assertEquals((byte) -5, out.bytePrimitive);
+			assertEquals(Byte.valueOf((byte) 100), out.byteObject);
+			assertEquals(c[0], out.bigInteger);
+			// Plain Java types never write a sized kind: byte is an int, and a BigInteger
+			// is
+			// an int when it fits a long and a decimal otherwise.
+			final Value types = surreal.query("SELECT VALUE [type::of(bytePrimitive), type::of(byteObject),"
+					+ " type::of(bigInteger)] FROM ONLY sized_pojo:" + id).take(0);
+			assertEquals("int", types.getArray().get(0).getString());
+			assertEquals("int", types.getArray().get(1).getString());
+			assertEquals(c[1], types.getArray().get(2).getString(), String.valueOf(c[0]));
+		}
+	}
+
+	@Test
+	void bigIntegerElementsOfArraysAreWritten() {
+		try (final Surreal surreal = connect()) {
+			final Value types = surreal.query("RETURN [type::of($a[0]), type::of($a[1]), $a[1]]",
+					Collections.singletonMap("a", Array.of(BigInteger.valueOf(7), U64_MAX))).take(0);
+			assertEquals("int", types.getArray().get(0).getString());
+			assertEquals("decimal", types.getArray().get(1).getString());
+			assertEquals(U64_MAX, types.getArray().get(2).getBigDecimal().toBigIntegerExact());
+			// Collections bound as variables go through the object conversion.
+			final Value viaList = surreal
+					.query("RETURN [type::of($l[0]), type::of($l[1])]",
+							Collections.singletonMap("l", java.util.Arrays.asList(BigInteger.valueOf(7), U64_MAX)))
+					.take(0);
+			assertEquals("int", viaList.getArray().get(0).getString());
+			assertEquals("decimal", viaList.getArray().get(1).getString());
+		}
+	}
+
 	// ------------------------------------------------------------------
 	// Write side
 	// ------------------------------------------------------------------
