@@ -109,6 +109,23 @@ class ValueClassConverter<T> {
 		if (value.isNull()) {
 			return null;
 		}
+		if (type == BigDecimal.class) {
+			// Every numeric kind fills a BigDecimal field exactly (a decimal or bigdecimal
+			// falls through to the generic branch below).
+			if (value.isLong()) {
+				return BigDecimal.valueOf(value.getLong());
+			}
+			if (value.isBigInteger()) {
+				return new BigDecimal(value.getBigInteger());
+			}
+			if (value.isDouble()) {
+				final double d = value.getDouble();
+				if (Double.isNaN(d) || Double.isInfinite(d)) {
+					throw new SurrealException("Value " + d + " does not fit in " + type.getName());
+				}
+				return BigDecimal.valueOf(d);
+			}
+		}
 		// Sized numbers (SurrealDB 4.0) are read through the width-agnostic accessors:
 		// every integer kind arrives as a long (or BigInteger above Long.MAX_VALUE) and
 		// every floating-point kind as a double, then is narrowed or widened to the

@@ -50,6 +50,8 @@ public class ValueMut extends Native {
 
 	private static native long newDecimal(String s);
 
+	private static native long newBigDecimal(String s);
+
 	private static native long newDuration(long seconds, int nanos);
 
 	private static native long newDatetime(long seconds, long nanos);
@@ -238,8 +240,34 @@ public class ValueMut extends Native {
 		return new ValueMut(newF16(f));
 	}
 
+	// The largest scale and mantissa size of the fixed-precision decimal kind.
+	private static final int DECIMAL_MAX_SCALE = 28;
+	private static final int DECIMAL_MAX_BITS = 96;
+
+	/**
+	 * Creates a decimal number. The exact value is always kept: it is written as
+	 * <code>decimal</code> (a mantissa of up to 96 bits and a scale of up to 28)
+	 * when it fits, and as <code>bigdecimal</code> (arbitrary precision) otherwise.
+	 * The <code>bigdecimal</code> kind needs SurrealDB 4.0. Over a remote
+	 * connection a bound <code>bigdecimal</code> reaches the server as a string
+	 * (the digits are exact): cast it with <code>&lt;bigdecimal&gt; $name</code> in
+	 * the query, or store it in a <code>TYPE bigdecimal</code> field.
+	 */
 	public static ValueMut createBigDecimal(BigDecimal d) {
-		return new ValueMut(newDecimal(d.toString()));
+		BigDecimal n = d;
+		if (n.scale() < 0) {
+			n = n.setScale(0);
+		}
+		if (n.scale() > DECIMAL_MAX_SCALE) {
+			n = n.stripTrailingZeros();
+			if (n.scale() < 0) {
+				n = n.setScale(0);
+			}
+		}
+		if (n.scale() <= DECIMAL_MAX_SCALE && n.unscaledValue().abs().bitLength() <= DECIMAL_MAX_BITS) {
+			return new ValueMut(newDecimal(n.toPlainString()));
+		}
+		return new ValueMut(newBigDecimal(n.toPlainString()));
 	}
 
 	/**

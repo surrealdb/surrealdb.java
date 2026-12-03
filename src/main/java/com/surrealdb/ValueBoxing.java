@@ -47,8 +47,9 @@ final class ValueBoxing {
 
 	/**
 	 * A BigInteger that fits a long is written as an int, like every other Java
-	 * integer type. A larger one is written as a decimal, which keeps its exact
-	 * value on every server version.
+	 * integer type. A larger one is written as a decimal when it fits one (up to 96
+	 * bits) and as a bigdecimal otherwise, which needs SurrealDB 4.0; the exact
+	 * value is kept either way.
 	 */
 	static ValueMut boxBigInteger(BigInteger big) {
 		if (big.bitLength() <= 63) {

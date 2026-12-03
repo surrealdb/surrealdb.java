@@ -10,7 +10,8 @@ use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring};
 use jni::EnvUnowned;
 use rust_decimal::Decimal;
 use surrealdb::types::{
-    f16, Array, Datetime, Duration, File, Number, Object, Set, Table, ToSql, Uuid, Value,
+    f16, Array, BigDecimal, Datetime, Duration, File, Number, Object, Set, Table, ToSql, Uuid,
+    Value,
 };
 
 use crate::error::SurrealError;
@@ -177,6 +178,24 @@ pub extern "system" fn Java_com_surrealdb_ValueMut_newDecimal<'local>(
         };
         let value = Value::Number(Number::Decimal(d));
         JniTypes::new_value_mut(value)
+    })
+}
+
+/// An arbitrary-precision decimal (the SurrealDB 4.0 `bigdecimal` kind), parsed from positional
+/// or exponent notation.
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newBigDecimal<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    s: JString<'local>,
+) -> jlong {
+    with_env_body!(env, env, {
+        let s = get_rust_string!(env, s, || 0);
+        let d = match BigDecimal::from_str(&s) {
+            Ok(d) => d,
+            Err(e) => return SurrealError::SurrealDBJni(e.to_string()).exception(env, || 0),
+        };
+        JniTypes::new_value_mut(Value::Number(Number::BigDecimal(Box::new(d))))
     })
 }
 
