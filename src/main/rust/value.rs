@@ -332,6 +332,125 @@ pub extern "system" fn Java_com_surrealdb_Value_getDateTime<'local>(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_isDate<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jboolean {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, || false as jboolean);
+        matches!(value.as_ref(), Value::Date(_)) as jboolean
+    })
+}
+
+/// The days since 1970-01-01.
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_getDate<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, || 0);
+        if let Value::Date(d) = value.as_ref() {
+            jlong::from(d.days())
+        } else {
+            SurrealError::NullPointerException("Date").exception(env, || 0)
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_isTime<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jboolean {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, || false as jboolean);
+        matches!(value.as_ref(), Value::Time(_)) as jboolean
+    })
+}
+
+/// The nanoseconds since midnight, up to and including 24:00:00 (86_400_000_000_000).
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_getTime<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, || 0);
+        if let Value::Time(t) = value.as_ref() {
+            // At most 86_400_000_000_000, which always fits.
+            t.nanos() as jlong
+        } else {
+            SurrealError::NullPointerException("Time").exception(env, || 0)
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_isTimestamp<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jboolean {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, || false as jboolean);
+        matches!(value.as_ref(), Value::Timestamp(_)) as jboolean
+    })
+}
+
+/// `[seconds, nanos]` since 1970-01-01T00:00:00.
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_getTimestamp<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jlongArray {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, null_mut);
+        if let Value::Timestamp(t) = value.as_ref() {
+            let buf: [jlong; 2] = [t.seconds(), jlong::from(t.nanos())];
+            new_jlong_array!(env, &buf, null_mut)
+        } else {
+            SurrealError::NullPointerException("Timestamp").exception(env, null_mut)
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_isInterval<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jboolean {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, || false as jboolean);
+        matches!(value.as_ref(), Value::Interval(_)) as jboolean
+    })
+}
+
+/// `[months, days, micros]`.
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_Value_getInterval<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ptr: jlong,
+) -> jlongArray {
+    with_env_body!(env, env, {
+        let value = get_value_instance!(env, ptr, null_mut);
+        if let Value::Interval(i) = value.as_ref() {
+            let buf: [jlong; 3] = [jlong::from(i.months()), jlong::from(i.days()), i.micros()];
+            new_jlong_array!(env, &buf, null_mut)
+        } else {
+            SurrealError::NullPointerException("Interval").exception(env, null_mut)
+        }
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_surrealdb_Value_isDuration<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,

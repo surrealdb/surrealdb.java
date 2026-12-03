@@ -4,6 +4,10 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Optional;
@@ -75,6 +79,22 @@ public class Value extends Native implements AutoCloseable {
 	private native boolean isDuration(long ptr);
 
 	private native long[] getDuration(long ptr);
+
+	private native boolean isDate(long ptr);
+
+	private native long getDate(long ptr);
+
+	private native boolean isTime(long ptr);
+
+	private native long getTime(long ptr);
+
+	private native boolean isTimestamp(long ptr);
+
+	private native long[] getTimestamp(long ptr);
+
+	private native boolean isInterval(long ptr);
+
+	private native long[] getInterval(long ptr);
 
 	private native boolean isBytes(long ptr);
 
@@ -373,6 +393,81 @@ public class Value extends Native implements AutoCloseable {
 	public Duration getDuration() {
 		final long[] duration = getDuration(getPtr());
 		return Duration.ofSeconds(duration[0], duration[1]);
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>date</code>: a calendar day without a
+	 * time or a time zone.
+	 */
+	public boolean isDate() {
+		return isDate(getPtr());
+	}
+
+	/**
+	 * The <code>date</code> as a {@link LocalDate}. SurrealDB's own
+	 * <code>infinity</code> and <code>-infinity</code> dates are the last and first
+	 * day of its range (year 262142 and -262143) and read as those days.
+	 */
+	public LocalDate getDate() {
+		return LocalDate.ofEpochDay(getDate(getPtr()));
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>time</code>: a time of day without a
+	 * date or a time zone.
+	 */
+	public boolean isTime() {
+		return isTime(getPtr());
+	}
+
+	/**
+	 * The <code>time</code> as a {@link LocalTime}, with nanosecond precision.
+	 *
+	 * @throws SurrealException
+	 *             if the time is <code>24:00:00</code>, which SurrealDB allows but
+	 *             {@link LocalTime} cannot hold (its last value is
+	 *             <code>23:59:59.999999999</code>); read it with
+	 *             {@link #toString()} or cast it in the query instead
+	 */
+	public LocalTime getTime() {
+		final long nanos = getTime(getPtr());
+		if (nanos >= NANOS_PER_DAY) {
+			throw new SurrealException("The time 24:00:00 cannot be represented as a java.time.LocalTime");
+		}
+		return LocalTime.ofNanoOfDay(nanos);
+	}
+
+	private static final long NANOS_PER_DAY = 86_400_000_000_000L;
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>timestamp</code>: a date and time
+	 * without a time zone.
+	 */
+	public boolean isTimestamp() {
+		return isTimestamp(getPtr());
+	}
+
+	/**
+	 * The <code>timestamp</code> as a {@link LocalDateTime}, with nanosecond
+	 * precision. SurrealDB's <code>infinity</code> and <code>-infinity</code>
+	 * timestamps are the last and first instant of its range and read as those
+	 * instants.
+	 */
+	public LocalDateTime getTimestamp() {
+		final long[] parts = getTimestamp(getPtr());
+		return LocalDateTime.ofEpochSecond(parts[0], (int) parts[1], ZoneOffset.UTC);
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>interval</code>.
+	 */
+	public boolean isInterval() {
+		return isInterval(getPtr());
+	}
+
+	public Interval getInterval() {
+		final long[] parts = getInterval(getPtr());
+		return new Interval((int) parts[0], (int) parts[1], parts[2]);
 	}
 
 	public <T> T get(Class<T> type) {

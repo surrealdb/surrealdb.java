@@ -10,8 +10,8 @@ use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring};
 use jni::EnvUnowned;
 use rust_decimal::Decimal;
 use surrealdb::types::{
-    f16, Array, BigDecimal, Datetime, Duration, File, Number, Object, Set, Table, ToSql, Uuid,
-    Value,
+    f16, Array, BigDecimal, Date, Datetime, Duration, File, Interval, Number, Object, Set, Table,
+    Time, Timestamp, ToSql, Uuid, Value,
 };
 
 use crate::error::SurrealError;
@@ -238,6 +238,82 @@ pub extern "system" fn Java_com_surrealdb_ValueMut_newDatetime<'local>(
             .exception(env, || 0)
         }
     })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newDate<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    epoch_day: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        // `from_finite_days` also refuses the first and last day of the range, which stand for
+        // -infinity and infinity, so a written date never reads back as an infinity.
+        match i32::try_from(epoch_day)
+            .ok()
+            .and_then(Date::from_finite_days)
+        {
+            Some(d) => JniTypes::new_value_mut(Value::Date(d)),
+            None => SurrealError::SurrealDBJni(format!(
+                "The date at epoch day {epoch_day} is outside the range SurrealDB supports"
+            ))
+            .exception(env, || 0),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newTime<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    nano_of_day: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        match u64::try_from(nano_of_day).ok().and_then(Time::from_nanos) {
+            Some(t) => JniTypes::new_value_mut(Value::Time(t)),
+            None => SurrealError::SurrealDBJni(format!(
+                "Can't create the Time from {nano_of_day} nanoseconds"
+            ))
+            .exception(env, || 0),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newTimestamp<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    seconds: jlong,
+    nanos: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        // Like dates, the first and last instants of the range stand for the infinities and
+        // are refused.
+        match u32::try_from(nanos)
+            .ok()
+            .and_then(|n| Timestamp::from_finite_parts(seconds, n))
+        {
+            Some(t) => JniTypes::new_value_mut(Value::Timestamp(t)),
+            None => SurrealError::SurrealDBJni(format!(
+                "Can't create the Timestamp from seconds: {seconds}, nanos: {nanos}"
+            ))
+            .exception(env, || 0),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newInterval<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    months: jint,
+    days: jint,
+    micros: jlong,
+) -> jlong {
+    create_instance(
+        Value::Interval(Interval::new(months, days, micros)),
+        JniTypes::ValueMut,
+    )
 }
 
 #[no_mangle]

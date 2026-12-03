@@ -5,6 +5,9 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.Period;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
@@ -63,6 +66,18 @@ class ValueBuilder {
 		}
 		if (object instanceof Duration) {
 			return ValueMut.createDuration((Duration) object);
+		}
+		if (object instanceof LocalDate) {
+			return ValueMut.createDate((LocalDate) object);
+		}
+		if (object instanceof LocalTime) {
+			return ValueMut.createTime((LocalTime) object);
+		}
+		if (object instanceof Interval) {
+			return ValueMut.createInterval((Interval) object);
+		}
+		if (object instanceof Period) {
+			return ValueBoxing.boxPeriod((Period) object);
 		}
 		if (object instanceof Instant) {
 			return ValueMut.createDatetime((Instant) object);

@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.Period;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -100,6 +101,14 @@ class ValueClassConverter<T> {
 			return value.getDuration();
 		if (value.isDateTime())
 			return value.getDateTime();
+		if (value.isDate())
+			return value.getDate();
+		if (value.isTime())
+			return value.getTime();
+		if (value.isTimestamp())
+			return value.getTimestamp();
+		if (value.isInterval())
+			return value.getInterval();
 		throw new SurrealException("Unsupported value: " + value);
 	}
 
@@ -224,6 +233,17 @@ class ValueClassConverter<T> {
 				return new java.sql.Time(dateTime.toInstant().toEpochMilli());
 			}
 			return dateTime;
+		}
+		if (value.isTimestamp() && type == LocalDateTime.class) {
+			return value.getTimestamp();
+		}
+		if (value.isInterval() && type == Period.class) {
+			final Interval interval = value.getInterval();
+			if (interval.getMicros() != 0) {
+				throw new SurrealException("The interval " + interval
+						+ " has a time part, which a java.time.Period cannot hold; read it as an Interval");
+			}
+			return interval.toPeriod();
 		}
 		return convertSingleValue(value);
 	}

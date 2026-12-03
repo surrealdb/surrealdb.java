@@ -48,6 +48,7 @@ View the SDK documentation [here](https://surrealdb.com/docs/integration/librari
 - Mutable POJOs (Java 8+) and immutable `record` classes (JDK 16+) for `create` / `select`.
 - All geometry types (Point, LineString, Polygon, their multi-variants, and GeometryCollection) for reading and writing.
 - Sized number kinds (`i8` ... `u64`, `f16`, `f32`) for reading and writing against SurrealDB 4.0.
+- Date, time, timestamp and interval kinds (`LocalDate`, `LocalTime`, `LocalDateTime`, `Interval`) for reading and writing against SurrealDB 4.0.
 - Live queries: subscribe to table changes with `selectLive` and terminate them by id with `kill`.
 - Supported on JAVA JDK 8, 11, 17, 21, 25.
 - Supported architectures:
@@ -267,6 +268,64 @@ try (final Surreal driver = new Surreal()) {
     System.out.println(big.getNumberType());  // U64
     System.out.println(big.isLong());         // false
     System.out.println(big.getBigInteger());  // 18446744073709551615
+}
+```
+
+### Date and time types (SurrealDB 4.0)
+
+SurrealDB 4.0 adds four temporal kinds next to `datetime` and `duration`: `date` (a calendar day),
+`time` (a time of day), `timestamp` (a date and time without a zone) and `interval` (months, days
+and microseconds).
+
+| SurrealDB    | Read with                                | Java type                     |
+|--------------|------------------------------------------|-------------------------------|
+| `date`       | `isDate()` / `getDate()`                 | `java.time.LocalDate`         |
+| `time`       | `isTime()` / `getTime()`                 | `java.time.LocalTime`         |
+| `timestamp`  | `isTimestamp()` / `getTimestamp()`       | `java.time.LocalDateTime`     |
+| `interval`   | `isInterval()` / `getInterval()`         | `com.surrealdb.Interval`      |
+
+An `Interval` keeps its `months`, `days` and `micros` apart, because a month or a day has no fixed
+length. Its `toPeriod()` returns the months and days and `toDuration()` the microseconds. The same
+conversions work for POJO fields and for untyped maps and lists, and an `interval` also fills a
+`java.time.Period` field when it has no time part (otherwise a `SurrealException` is thrown). A
+`datetime` still fills a `LocalDateTime` field, read as UTC.
+
+Writing: `LocalDate` is written as a `date`, `LocalTime` as a `time`, `Interval` as an `interval`
+and `Period` as an `interval` of its months (a year counts as twelve) and days. A `LocalDateTime`
+keeps being written as a `datetime` (interpreted as UTC); to write a `timestamp`, use
+`ValueMut.createTimestamp`. The factories are `ValueMut.createDate`, `createTime`, `createTimestamp`
+and `createInterval`; a date or timestamp outside the range SurrealDB supports (about the years
+-262143 to 262142, where the first and last day or instant stand for `-infinity` and `infinity`)
+throws an `IllegalArgumentException`.
+
+Limits: SurrealDB allows the time `24:00:00`, which `LocalTime` cannot hold, so `getTime()` throws
+a `SurrealException` for it (the text form still reads it). `Interval` compares its parts as they
+are, so `1 month` and `30 days` are different intervals here, although SurrealDB compares them as
+equal.
+
+Results keep their kind on the embedded engine and over a remote connection to a 4.0 server. Values
+you send are different: the embedded engine keeps the kind of a bound value, but a remote 4.0 server
+receives a bound `date` and `timestamp` as a `datetime`, a `time` as a `duration` and an `interval`
+as its ISO 8601 string. In the query, `<date> $d`, `<timestamp> $ts` and `<interval> $i` restore
+the kind, and a `TYPE date` or `TYPE timestamp` field accepts the `datetime`. A `time` cannot be
+cast back from a `duration`: bind its text (`"12:34:56"`) and cast that with `<time> $t`.
+
+```java
+try (final Surreal driver = new Surreal()) {
+    driver.connect("memory").useNs("test").useDb("test");
+
+    Map<String, Object> params = new HashMap<>();
+    params.put("day", LocalDate.of(2026, 12, 3));
+    params.put("at", LocalTime.of(9, 30));
+    params.put("every", new Interval(1, 0, 0)); // one month
+    params.put("seen", ValueMut.createTimestamp(LocalDateTime.of(2026, 12, 3, 9, 30)));
+    driver.query("CREATE event:1 SET day = $day, at = $at, every = $every, seen = $seen", params);
+
+    Value row = driver.query("SELECT * FROM event:1").take(0).getArray().get(0);
+    System.out.println(row.getObject().get("day").getDate());          // 2026-12-03
+    System.out.println(row.getObject().get("at").getTime());           // 09:30
+    System.out.println(row.getObject().get("every").getInterval());    // P1M
+    System.out.println(row.getObject().get("seen").getTimestamp());    // 2026-12-03T09:30
 }
 ```
 

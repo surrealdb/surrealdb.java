@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -53,6 +55,14 @@ public class ValueMut extends Native {
 	private static native long newBigDecimal(String s);
 
 	private static native long newDuration(long seconds, int nanos);
+
+	private static native long newDate(long epochDay);
+
+	private static native long newTime(long nanoOfDay);
+
+	private static native long newTimestamp(long seconds, long nanos);
+
+	private static native long newInterval(int months, int days, long micros);
 
 	private static native long newDatetime(long seconds, long nanos);
 
@@ -322,6 +332,61 @@ public class ValueMut extends Native {
 			// java.sql.Date and java.sql.Time refuse toInstant()
 			return createDatetime(Instant.ofEpochMilli(d.getTime()));
 		}
+	}
+
+	/**
+	 * Creates a SurrealDB 4.0 <code>date</code> (a calendar day with no time or
+	 * zone). Needs SurrealDB 4.0.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the date is outside the range SurrealDB supports (about years
+	 *             -262143 to 262142) or is the first or last day of that range,
+	 *             which SurrealDB uses for <code>-infinity</code> and
+	 *             <code>infinity</code>
+	 */
+	public static ValueMut createDate(LocalDate d) {
+		try {
+			return new ValueMut(newDate(d.toEpochDay()));
+		} catch (SurrealException e) {
+			throw new IllegalArgumentException(e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Creates a SurrealDB 4.0 <code>time</code> (a time of day with no date or
+	 * zone), with nanosecond precision. Needs SurrealDB 4.0.
+	 */
+	public static ValueMut createTime(LocalTime t) {
+		return new ValueMut(newTime(t.toNanoOfDay()));
+	}
+
+	/**
+	 * Creates a SurrealDB 4.0 <code>timestamp</code> (a date and time with no zone)
+	 * from the local date-time as it is, with nanosecond precision. Needs SurrealDB
+	 * 4.0.
+	 * <p>
+	 * A {@link LocalDateTime} written through a POJO, a {@link java.util.Map} or
+	 * {@link #createDatetime(LocalDateTime)} stays a <code>datetime</code> (read as
+	 * UTC); this method is the only way to write a <code>timestamp</code>.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value is outside the range SurrealDB supports or is the
+	 *             first or last instant of that range, which SurrealDB uses for
+	 *             <code>-infinity</code> and <code>infinity</code>
+	 */
+	public static ValueMut createTimestamp(LocalDateTime t) {
+		try {
+			return new ValueMut(newTimestamp(t.toEpochSecond(ZoneOffset.UTC), t.getNano()));
+		} catch (SurrealException e) {
+			throw new IllegalArgumentException(e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Creates a SurrealDB 4.0 <code>interval</code>. Needs SurrealDB 4.0.
+	 */
+	public static ValueMut createInterval(Interval i) {
+		return new ValueMut(newInterval(i.getMonths(), i.getDays(), i.getMicros()));
 	}
 
 	public static ValueMut createUuid(UUID uuid) {
