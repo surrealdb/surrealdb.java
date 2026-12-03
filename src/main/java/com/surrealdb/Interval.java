@@ -43,6 +43,49 @@ public final class Interval {
 		return new Interval(months, days, micros);
 	}
 
+	private static final java.util.regex.Pattern ISO = java.util.regex.Pattern.compile(
+			"P(?:(-?\\d+)Y)?(?:(-?\\d+)M)?(?:(-?\\d+)D)?(?:T(?:(-?\\d+)H)?(?:(-?\\d+)M)?(?:(-?)(\\d+)(?:\\.(\\d{1,6}))?S)?)?");
+
+	/**
+	 * Parses the ISO 8601 text of {@link #toString()}, which is also what SurrealDB
+	 * prints for an interval: <code>P[nY][nM][nD][T[nH][nM][n[.f]S]]</code> with at
+	 * least one part. Every part may carry its own leading minus sign, the seconds
+	 * may have up to six fractional digits (microseconds), and a year is twelve
+	 * months. <code>parse(x.toString())</code> equals <code>x</code>. Nothing else
+	 * is accepted: no weeks, no plus signs, no lower case.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the text is not of that form or a part does not fit
+	 */
+	public static Interval parse(final CharSequence text) {
+		if (text == null) {
+			throw new IllegalArgumentException("The interval text is null");
+		}
+		final java.util.regex.Matcher m = ISO.matcher(text);
+		if (!m.matches() || text.length() == 1 || text.charAt(text.length() - 1) == 'T') {
+			throw new IllegalArgumentException("Not an ISO 8601 interval as SurrealDB prints it: '" + text + "'");
+		}
+		final java.math.BigInteger months = big(m.group(1)).multiply(java.math.BigInteger.valueOf(12))
+				.add(big(m.group(2)));
+		final java.math.BigInteger days = big(m.group(3));
+		final java.math.BigInteger seconds = big(m.group(7) == null ? null : m.group(6) + m.group(7))
+				.multiply(java.math.BigInteger.valueOf(1_000_000));
+		final String fraction = m.group(8) == null ? "" : (m.group(8) + "00000").substring(0, 6);
+		final java.math.BigInteger micros = big(m.group(4)).multiply(java.math.BigInteger.valueOf(3_600_000_000L))
+				.add(big(m.group(5)).multiply(java.math.BigInteger.valueOf(60_000_000)))
+				.add(seconds.add(fraction.isEmpty()
+						? java.math.BigInteger.ZERO
+						: new java.math.BigInteger((m.group(6).isEmpty() ? "" : "-") + fraction)));
+		if (months.bitLength() > 31 || days.bitLength() > 31 || micros.bitLength() > 63) {
+			throw new IllegalArgumentException("A part of the interval '" + text + "' is out of range");
+		}
+		return new Interval(months.intValue(), days.intValue(), micros.longValue());
+	}
+
+	private static java.math.BigInteger big(final String digits) {
+		return digits == null || digits.isEmpty() ? java.math.BigInteger.ZERO : new java.math.BigInteger(digits);
+	}
+
 	public int getMonths() {
 		return months;
 	}

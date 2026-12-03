@@ -241,6 +241,123 @@ public class TemporalTests {
 	}
 
 	@Test
+	void intervalParseIsTheInverseOfToString() {
+		final Interval[] intervals = {new Interval(0, 0, 0), new Interval(-1, 2, -3_600_000_000L),
+				new Interval(14, -3, 1_500_000L), new Interval(-25, 0, 0), new Interval(0, 0, -1),
+				new Interval(0, 0, 61_000_001L), new Interval(Integer.MIN_VALUE, Integer.MAX_VALUE, Long.MAX_VALUE),
+				new Interval(Integer.MAX_VALUE, Integer.MIN_VALUE, Long.MIN_VALUE), new Interval(0, 0, -500_000L),
+				new Interval(12, 0, 0), new Interval(-12, 1, 3_599_999_999L)};
+		for (final Interval i : intervals) {
+			assertEquals(i, Interval.parse(i.toString()), i.toString());
+		}
+		assertEquals(new Interval(14, 3, 14_706_500_000L), Interval.parse("P1Y2M3DT4H5M6.5S"));
+		assertEquals(new Interval(-1, 2, -3_000_000L), Interval.parse("P-1M2DT-3S"));
+		assertEquals(new Interval(0, 0, -500_000L), Interval.parse("PT-0.5S"));
+		assertEquals(new Interval(0, 0, 120_000_000L), Interval.parse("PT2M"));
+		for (final String junk : new String[]{"", "P", "PT", "P1DT", "1M", "p1m", "P1W", "P+1M", "P1.5M", "P1S", "PT1D",
+				"P1M1Y", "PT1.1234567S", "PT1.S", "P1M ", " P1M", "P99999999999M", "PT9223372036854775807H", "nonsense",
+				"1 month"}) {
+			assertThrows(IllegalArgumentException.class, () -> Interval.parse(junk), "'" + junk + "'");
+		}
+		assertThrows(IllegalArgumentException.class, () -> Interval.parse(null));
+	}
+
+	@Test
+	void typedFieldsAreStrictAboutWidenedForms() {
+		try (final Surreal surreal = connect()) {
+			// A datetime fills a LocalDate field only at midnight UTC
+			assertEquals(LocalDate.of(2020, 1, 2),
+					eval(surreal, "{ date: d\"2020-01-02T00:00:00Z\" }").get(TemporalHolder.class).date);
+			for (final String bad : new String[]{"d\"2020-01-02T00:00:01Z\"", "d\"2020-01-02T00:00:00.000000001Z\"",
+					"d\"2020-01-02T00:00:00+01:00\""}) {
+				final Value v = eval(surreal, "{ date: " + bad + " }");
+				final SurrealException e = assertThrows(SurrealException.class, () -> v.get(TemporalHolder.class), bad);
+				assertTrue(e.getMessage().contains("time part"), e.getMessage());
+			}
+			// A duration fills a LocalTime field from 0 up to, not including, 24 hours
+			assertEquals(LocalTime.of(23, 59, 59, 999_999_999),
+					eval(surreal, "{ time: 23h59m59s999ms999µs999ns }").get(TemporalHolder.class).time);
+			assertEquals(LocalTime.MIDNIGHT, eval(surreal, "{ time: 0s }").get(TemporalHolder.class).time);
+			for (final String bad : new String[]{"25h", "24h", "1d"}) {
+				final Value v = eval(surreal, "{ time: " + bad + " }");
+				assertThrows(SurrealException.class, () -> v.get(TemporalHolder.class), bad);
+			}
+			// A string fills an Interval or Period field when it is the ISO form
+			assertEquals(new Interval(-1, 2, -3_000_000L),
+					eval(surreal, "{ interval: 'P-1M2DT-3S' }").get(TemporalHolder.class).interval);
+			assertEquals(Period.of(0, 14, 2), eval(surreal, "{ period: 'P1Y2M2D' }").get(TemporalHolder.class).period);
+			for (final String bad : new String[]{"'nonsense'", "'1 month'", "'P1M1Y'", "''"}) {
+				final Value v = eval(surreal, "{ interval: " + bad + " }");
+				assertThrows(SurrealException.class, () -> v.get(TemporalHolder.class), bad);
+				final Value p = eval(surreal, "{ period: " + bad + " }");
+				assertThrows(SurrealException.class, () -> p.get(TemporalHolder.class), bad);
+			}
+			// ...and a Period field still refuses a time part
+			final Value withTime = eval(surreal, "{ period: 'P1MT1S' }");
+			assertThrows(SurrealException.class, () -> withTime.get(TemporalHolder.class));
+			// Untyped reads are left alone: a datetime, a duration and a string stay what
+			// they are
+			final UntypedHolder untyped = eval(surreal,
+					"{ map: { dt: d\"2020-01-02T00:00:00Z\", du: 5h, s: 'P1M' }, list: [] }").get(UntypedHolder.class);
+			assertEquals(java.time.ZonedDateTime.class, untyped.map.get("dt").getClass());
+			assertEquals(Duration.ofHours(5), untyped.map.get("du"));
+			assertEquals("P1M", untyped.map.get("s"));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"ws", "http"})
+	void remotePojoRoundTrip(final String protocol) {
+		final String url = protocol.equals("ws") ? TestServer.WS_URL : TestServer.HTTP_URL;
+		try (final Surreal surreal = TestServer.connect(url)) {
+			Assumptions.assumeTrue(Surreal.atLeast(surreal.version(), 4, 0), "temporal kinds need server 4.0+");
+			final TemporalHolder in = sample();
+			// The record comes back with the widened forms and still fills the typed fields
+			final TemporalHolder created = surreal.create(TemporalHolder.class,
+					new RecordId("temporal_remote_pojo", 1L), in);
+			assertRoundTrip(in, created);
+			final TemporalHolder selected = surreal.query("SELECT * FROM ONLY temporal_remote_pojo:1").take(0)
+					.get(TemporalHolder.class);
+			assertRoundTrip(in, selected);
+			// A date at the edge of the range and a time at the end of the day
+			final TemporalHolder edge = new TemporalHolder();
+			edge.date = LocalDate.of(-262143, 1, 2);
+			edge.time = LocalTime.MAX;
+			edge.timestamp = LocalDateTime.of(262142, 12, 31, 23, 59, 59, 999_999_998);
+			edge.interval = new Interval(Integer.MIN_VALUE, Integer.MAX_VALUE, Long.MIN_VALUE);
+			edge.period = Period.of(0, 0, 0);
+			surreal.create(TemporalHolder.class, new RecordId("temporal_remote_pojo", 2L), edge);
+			final TemporalHolder edgeBack = surreal.query("SELECT * FROM ONLY temporal_remote_pojo:2").take(0)
+					.get(TemporalHolder.class);
+			assertEquals(edge.date, edgeBack.date);
+			assertEquals(edge.time, edgeBack.time);
+			assertEquals(edge.timestamp, edgeBack.timestamp);
+			assertEquals(edge.interval, edgeBack.interval);
+			assertEquals(edge.period, edgeBack.period);
+			// A bound timestamp is stored as a datetime and comes back as the same
+			// LocalDateTime
+			final LocalDateTime ts = LocalDateTime.of(1969, 7, 20, 20, 17, 40, 123_456_789);
+			final TemporalHolder fromTimestamp = surreal
+					.query("CREATE temporal_remote_pojo:3 SET timestamp = $ts" + " RETURN AFTER",
+							Collections.singletonMap("ts", ValueMut.createTimestamp(ts)))
+					.take(0).getArray().get(0).get(TemporalHolder.class);
+			assertEquals(ts, fromTimestamp.timestamp);
+			final TemporalHolder selectedTimestamp = surreal.query("SELECT * FROM ONLY temporal_remote_pojo:3").take(0)
+					.get(TemporalHolder.class);
+			assertEquals(ts, selectedTimestamp.timestamp);
+		}
+	}
+
+	private static void assertRoundTrip(final TemporalHolder in, final TemporalHolder out) {
+		assertEquals(in.date, out.date);
+		assertEquals(in.time, out.time);
+		assertEquals(in.timestamp, out.timestamp);
+		assertEquals(in.interval, out.interval);
+		// The period comes back as months and days, the years folded in
+		assertEquals(Period.of(0, in.period.getYears() * 12 + in.period.getMonths(), in.period.getDays()), out.period);
+	}
+
+	@Test
 	void intervalConversions() {
 		final Interval i = new Interval(14, -3, -1_500_000L);
 		assertEquals(Period.of(0, 14, -3), i.toPeriod());

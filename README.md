@@ -308,7 +308,19 @@ you send are different: the embedded engine keeps the kind of a bound value, but
 receives a bound `date` and `timestamp` as a `datetime`, a `time` as a `duration` and an `interval`
 as its ISO 8601 string. In the query, `<date> $d`, `<timestamp> $ts` and `<interval> $i` restore
 the kind, and a `TYPE date` or `TYPE timestamp` field accepts the `datetime`. A `time` cannot be
-cast back from a `duration`: bind its text (`"12:34:56"`) and cast that with `<time> $t`.
+cast back from a `duration`: bind its text (`"12:34:56"`) and cast that with `<time> $t`, which is
+also how a `TYPE time` schema field gets a time over a remote connection.
+
+Typed POJO and record fields read those widened forms back, so a remote `create()` or `select()` of
+a POJO round-trips without a schema. A `LocalDate` field accepts a `datetime` that is exactly
+midnight UTC, a `LocalTime` field a `duration` of at least 0 and less than 24 hours, an `Interval`
+or `Period` field the ISO 8601 string (`Interval.parse` reads it and is the inverse of
+`Interval.toString`), a `BigDecimal` or `BigInteger` field a numeric string (a bound `bigdecimal`
+arrives as one), and a `LocalDateTime` field the `datetime` a timestamp was widened to (read as
+UTC). Anything else throws a `SurrealException`: a datetime with a time part into a `LocalDate`, a
+duration of 24 hours or more into a `LocalTime`, a malformed interval or number. Untyped reads (a
+`Map<String, Object>` or `List<Object>`) are not guessed: they return the datetime, duration or
+string as it is.
 
 ```java
 try (final Surreal driver = new Surreal()) {

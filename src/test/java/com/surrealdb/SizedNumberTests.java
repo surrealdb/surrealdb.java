@@ -190,6 +190,51 @@ public class SizedNumberTests {
 	}
 
 	@Test
+	void bigDecimalAndBigIntegerFieldsReadStrings() {
+		try (final Surreal surreal = connect()) {
+			assertEquals(new BigDecimal("123456789012345678901234567890123456789.5"),
+					eval(surreal, "{ value: '123456789012345678901234567890123456789.5' }")
+							.get(DecimalHolder.class).value);
+			assertEquals(new BigDecimal("-1E+3"), eval(surreal, "{ value: '-1E+3' }").get(DecimalHolder.class).value);
+			assertEquals(U64_MAX,
+					eval(surreal, "{ bigInteger: '18446744073709551615' }").get(SizedNumbers.class).bigInteger);
+			assertEquals(BigInteger.valueOf(5),
+					eval(surreal, "{ bigInteger: '5.0' }").get(SizedNumbers.class).bigInteger);
+			for (final String bad : new String[]{"'abc'", "''", "'1.5.2'", "'NaN'"}) {
+				final Value v = eval(surreal, "{ value: " + bad + " }");
+				assertThrows(SurrealException.class, () -> v.get(DecimalHolder.class), bad);
+				final Value b = eval(surreal, "{ bigInteger: " + bad + " }");
+				assertThrows(SurrealException.class, () -> b.get(SizedNumbers.class), bad);
+			}
+			final Value fraction = eval(surreal, "{ bigInteger: '1.5' }");
+			assertThrows(SurrealException.class, () -> fraction.get(SizedNumbers.class));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"ws", "http"})
+	void bigDecimalFieldRoundTripsRemote(final String protocol) {
+		final String url = protocol.equals("ws") ? TestServer.WS_URL : TestServer.HTTP_URL;
+		try (final Surreal surreal = TestServer.connect(url)) {
+			Assumptions.assumeTrue(Surreal.atLeast(surreal.version(), 4, 0), "bigdecimal needs server 4.0+");
+			long id = 0;
+			for (final String text : BIG_DECIMALS) {
+				final DecimalHolder in = new DecimalHolder();
+				in.value = new BigDecimal(text);
+				id++;
+				// The server stores the bound bigdecimal as a string; the typed field reads it
+				// back
+				final DecimalHolder created = surreal.create(DecimalHolder.class, new RecordId("decimal_remote", id),
+						in);
+				assertEquals(in.value, created.value, text);
+				final DecimalHolder selected = surreal.query("SELECT * FROM ONLY decimal_remote:" + id).take(0)
+						.get(DecimalHolder.class);
+				assertEquals(in.value, selected.value, text);
+			}
+		}
+	}
+
+	@Test
 	void historicalKindsAreUnchanged() {
 		try (final Surreal surreal = connect()) {
 			final Value i = eval(surreal, "5");

@@ -9,7 +9,10 @@ import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.Period;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
@@ -118,6 +121,52 @@ class ValueClassConverter<T> {
 		if (value.isNull()) {
 			return null;
 		}
+		if (value.isString()) {
+			// A remote server stores a bound bigdecimal and a bound interval as a string,
+			// so
+			// typed fields of those kinds accept the string form.
+			if (type == BigDecimal.class || type == BigInteger.class) {
+				final String text = value.getString();
+				final BigDecimal decimal;
+				try {
+					decimal = new BigDecimal(text);
+				} catch (NumberFormatException e) {
+					throw new SurrealException(
+							"The string '" + text + "' is not a number, so it does not fit in " + type.getName());
+				}
+				if (type == BigDecimal.class) {
+					return decimal;
+				}
+				try {
+					return decimal.toBigIntegerExact();
+				} catch (ArithmeticException e) {
+					throw new SurrealException(
+							"Value " + text + " is not an integer, so it does not fit in " + type.getName());
+				}
+			}
+			if (type == Interval.class || type == Period.class) {
+				final String text = value.getString();
+				final Interval interval;
+				try {
+					interval = Interval.parse(text);
+				} catch (IllegalArgumentException e) {
+					throw new SurrealException("The string '" + text + "' is not an interval: " + e.getMessage());
+				}
+				if (type == Interval.class) {
+					return interval;
+				}
+				return periodOf(interval);
+			}
+		}
+		if (value.isDuration() && type == LocalTime.class) {
+			// A remote server stores a bound time as a duration since midnight.
+			final Duration duration = value.getDuration();
+			if (duration.isNegative() || duration.compareTo(Duration.ofDays(1)) >= 0) {
+				throw new SurrealException("The duration " + duration
+						+ " is not a time of day (it must be at least 0 and less than 24 hours)");
+			}
+			return LocalTime.ofNanoOfDay(duration.toNanos());
+		}
 		if (type == BigDecimal.class) {
 			// Every numeric kind fills a BigDecimal field exactly (a decimal or bigdecimal
 			// falls through to the generic branch below).
@@ -208,6 +257,13 @@ class ValueClassConverter<T> {
 			// Value.getDateTime() returns the datetime at UTC, so LocalDateTime
 			// keeps the same interpretation as the write side (ValueMut).
 			final ZonedDateTime dateTime = value.getDateTime();
+			if (type == LocalDate.class) {
+				// A remote server stores a bound date as the datetime at midnight UTC.
+				if (!dateTime.toLocalTime().equals(LocalTime.MIDNIGHT)) {
+					throw new SurrealException("The datetime " + dateTime + " has a time part, so it is not a date");
+				}
+				return dateTime.toLocalDate();
+			}
 			if (type == Instant.class) {
 				return dateTime.toInstant();
 			}
@@ -238,14 +294,17 @@ class ValueClassConverter<T> {
 			return value.getTimestamp();
 		}
 		if (value.isInterval() && type == Period.class) {
-			final Interval interval = value.getInterval();
-			if (interval.getMicros() != 0) {
-				throw new SurrealException("The interval " + interval
-						+ " has a time part, which a java.time.Period cannot hold; read it as an Interval");
-			}
-			return interval.toPeriod();
+			return periodOf(value.getInterval());
 		}
 		return convertSingleValue(value);
+	}
+
+	private static Period periodOf(final Interval interval) {
+		if (interval.getMicros() != 0) {
+			throw new SurrealException("The interval " + interval
+					+ " has a time part, which a java.time.Period cannot hold; read it as an Interval");
+		}
+		return interval.toPeriod();
 	}
 
 	// Convert a Value into the Java object suitable for the given declared type.
