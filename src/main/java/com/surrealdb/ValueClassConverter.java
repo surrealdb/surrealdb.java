@@ -127,22 +127,22 @@ class ValueClassConverter<T> {
 			// typed fields of those kinds accept the string form.
 			if (type == BigDecimal.class || type == BigInteger.class) {
 				final String text = value.getString();
+				if (text.length() > MAX_NUMBER_TEXT) {
+					throw new SurrealException(
+							"The string of " + text.length() + " characters is too long for a number");
+				}
 				final BigDecimal decimal;
 				try {
 					decimal = new BigDecimal(text);
 				} catch (NumberFormatException e) {
-					throw new SurrealException(
-							"The string '" + text + "' is not a number, so it does not fit in " + type.getName());
+					throw new SurrealException("The string '" + abbreviate(text)
+							+ "' is not a number, so it does not fit in " + type.getName());
 				}
+				checkNumberLimits(decimal, type);
 				if (type == BigDecimal.class) {
 					return decimal;
 				}
-				try {
-					return decimal.toBigIntegerExact();
-				} catch (ArithmeticException e) {
-					throw new SurrealException(
-							"Value " + text + " is not an integer, so it does not fit in " + type.getName());
-				}
+				return toBigIntegerChecked(decimal, type);
 			}
 			if (type == Interval.class || type == Period.class) {
 				final String text = value.getString();
@@ -198,12 +198,21 @@ class ValueClassConverter<T> {
 		if (value.isLong()) {
 			final long l = value.getLong();
 			if (type == Integer.TYPE || type == Integer.class) {
+				if (l < Integer.MIN_VALUE || l > Integer.MAX_VALUE) {
+					throw doesNotFit(l, type);
+				}
 				return (int) l;
 			}
 			if (type == Short.TYPE || type == Short.class) {
+				if (l < Short.MIN_VALUE || l > Short.MAX_VALUE) {
+					throw doesNotFit(l, type);
+				}
 				return (short) l;
 			}
 			if (type == Byte.TYPE || type == Byte.class) {
+				if (l < Byte.MIN_VALUE || l > Byte.MAX_VALUE) {
+					throw doesNotFit(l, type);
+				}
 				return (byte) l;
 			}
 			if (type == Float.TYPE || type == Float.class) {
@@ -234,13 +243,7 @@ class ValueClassConverter<T> {
 		if (value.isBigDecimal() && type == BigInteger.class) {
 			// A decimal holds a u64 above Long.MAX_VALUE on servers that widen it, and a
 			// large BigInteger is written as a decimal. Only an integral value converts.
-			final BigDecimal decimal = value.getBigDecimal();
-			try {
-				return decimal.toBigIntegerExact();
-			} catch (ArithmeticException e) {
-				throw new SurrealException("Value " + decimal.toPlainString()
-						+ " is not an integer, so it does not fit in " + type.getName());
-			}
+			return toBigIntegerChecked(value.getBigDecimal(), type);
 		}
 		if (value.isRecordId()) {
 			if (type == Id.class) {
@@ -297,6 +300,52 @@ class ValueClassConverter<T> {
 			return periodOf(value.getInterval());
 		}
 		return convertSingleValue(value);
+	}
+
+	// The longest text read as a number: the digits, the scale and a sign of the
+	// engine's limits
+	private static final int MAX_NUMBER_TEXT = 3 * ValueMut.BIGDECIMAL_MAX_DIGITS;
+
+	private static String abbreviate(final String text) {
+		return text.length() <= 60 ? text : text.substring(0, 40) + "... (" + text.length() + " characters)";
+	}
+
+	/**
+	 * Refuses a number beyond the engine's limits (147455 digits and an exponent of
+	 * the same size) before anything expands it: a value such as 1E+100000000 is
+	 * cheap to hold but costs gigabytes to write out.
+	 */
+	private static void checkNumberLimits(final BigDecimal decimal, final Class<?> type) {
+		try {
+			ValueMut.checkBigDecimalLimits(decimal);
+		} catch (IllegalArgumentException e) {
+			throw new SurrealException(e.getMessage() + ", so it does not fit in " + type.getName());
+		}
+	}
+
+	private static BigInteger toBigIntegerChecked(final BigDecimal decimal, final Class<?> type) {
+		checkNumberLimits(decimal, type);
+		try {
+			return decimal.toBigIntegerExact();
+		} catch (ArithmeticException e) {
+			throw new SurrealException("Value " + abbreviate(decimal.toString())
+					+ " is not an integer, so it does not fit in " + type.getName());
+		}
+	}
+
+	private static SurrealException doesNotFit(final long value, final Class<?> type) {
+		final boolean intTarget = type == Integer.TYPE || type == Integer.class;
+		final boolean shortTarget = type == Short.TYPE || type == Short.class;
+		final String holder;
+		if (!shortTarget && !intTarget && value >= Short.MIN_VALUE && value <= Short.MAX_VALUE) {
+			holder = "short, int or long";
+		} else if (!intTarget && value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE) {
+			holder = "int or long";
+		} else {
+			holder = "long";
+		}
+		return new SurrealException(
+				"Value " + value + " does not fit in " + type.getName() + "; use a field of type " + holder);
 	}
 
 	private static Period periodOf(final Interval interval) {

@@ -243,6 +243,11 @@ Reading: `isLong()`/`getLong()` work for every integer kind whose value fits a `
 is never reported as a long (it would wrap); use `isBigInteger()`/`getBigInteger()`.
 `getNumberType()` returns the exact kind as a `NumberType`.
 
+Pick the Java type of a POJO field by the range of the kind: `u8` fits a `short` or `int`, `u16` an
+`int`, `u32` a `long`, and `u64` a `long` (up to `Long.MAX_VALUE`) or a `BigInteger`. A value that
+does not fit the field throws a `SurrealException` that names the value and the field type, instead
+of wrapping into a wrong number.
+
 Writing: Java `byte`, `short`, `int`, `long`, `float` and `double` still map to `int` and `float`,
 so existing schemas and 3.x servers behave as before. Opt in to a sized kind explicitly with
 `ValueMut.createI8`, `createU8`, `createI16`, `createU16`, `createI32`, `createU32`, `createU64`,
