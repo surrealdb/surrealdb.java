@@ -29,8 +29,7 @@ public class IntegrationTest {
 	}
 
 	// Runs on every OS, Windows included, so that CI opens a persistent embedded
-	// database there. SurrealKV once failed on Windows CI with "Access is denied
-	// (os error 5)"; running it again shows whether it still does on engine 4.0.
+	// database there.
 	@Test
 	void connectSurrealKV() throws SurrealException, IOException {
 		final Path dataDir = Paths.get(System.getProperty("user.dir"), "build", "surrealkv-it",
