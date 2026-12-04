@@ -95,7 +95,7 @@ Maven:
 
 ### Snapshot release
 
-Snapshots of the next version are published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main` while `build.gradle` has a `-SNAPSHOT` version. Use them to try out unreleased changes; replace `X.Y.Z-SNAPSHOT` below with that version. 3.0.0 is a regular release, so use the stable release above for it.
+Snapshots of the next version are published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main` while `build.gradle` has a `-SNAPSHOT` version. Use them to try out unreleased changes.
 
 Gradle:
 
@@ -109,7 +109,7 @@ repositories {
 }
 
 ext {
-    surrealdbVersion = "X.Y.Z-SNAPSHOT"
+    surrealdbVersion = "3.0.1-SNAPSHOT"
 }
 
 dependencies {
@@ -132,7 +132,7 @@ Maven:
 <dependency>
     <groupId>com.surrealdb</groupId>
     <artifactId>surrealdb</artifactId>
-    <version>X.Y.Z-SNAPSHOT</version>
+    <version>3.0.1-SNAPSHOT</version>
 </dependency>
 ```
 
