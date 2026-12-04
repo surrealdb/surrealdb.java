@@ -275,8 +275,7 @@ public class SizedNumberTests {
 	}
 
 	// A value of the given digits (a 1 followed by zeros) and scale, or a zero of
-	// that
-	// scale when there are no digits.
+	// that scale when there are no digits.
 	private static BigDecimal bigDecimalOf(final int digits, final int scale) {
 		return new BigDecimal(digits == 0 ? BigInteger.ZERO : BigInteger.TEN.pow(digits - 1), scale);
 	}
@@ -621,8 +620,7 @@ public class SizedNumberTests {
 			assertEquals(Byte.valueOf((byte) 100), out.byteObject);
 			assertEquals(c[0], out.bigInteger);
 			// Plain Java types never write a sized kind: byte is an int, and a BigInteger
-			// is
-			// an int when it fits a long and a decimal otherwise.
+			// is an int when it fits a long and a decimal otherwise.
 			final Value types = surreal.query("SELECT VALUE [type::of(bytePrimitive), type::of(byteObject),"
 					+ " type::of(bigInteger)] FROM ONLY sized_pojo:" + id).take(0);
 			assertEquals("int", types.getArray().get(0).getString());

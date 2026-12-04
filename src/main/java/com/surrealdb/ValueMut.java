@@ -118,15 +118,14 @@ public class ValueMut extends Native {
 	//
 	// createLong, createDouble and the boxing done by ValueBuilder keep producing
 	// <code>int</code> (i64) and <code>float</code> (f64), whatever the Java type,
-	// so that schemas and 3.x servers behave as before. The factories below are
-	// the explicit opt-in to a sized kind. Sized kinds only exist on SurrealDB 4.0.
-	// The embedded engine keeps them end to end. Over a remote connection the SDK
+	// so that schemas and 3.x servers behave as before. The factories below are the
+	// explicit opt-in to a sized kind. Sized kinds only exist on SurrealDB 4.0. The
+	// embedded engine keeps them end to end. Over a remote connection the SDK
 	// writes plain CBOR, which has no form for them, so it sends a sized value
-	// bound
-	// as a variable widened (sized integers as int, floats as float, a u64 above
-	// Long.MAX_VALUE as a decimal), so there a TYPE i8
-	// (etc.) schema field is what makes the stored kind sized. Results coming back
-	// from a remote 4.0 server keep their kind.
+	// bound as a variable widened (sized integers as int, floats as float, a u64
+	// above Long.MAX_VALUE as a decimal), so there a TYPE i8 (etc.) schema field is
+	// what makes the stored kind sized. Results coming back from a remote 4.0
+	// server keep their kind.
 
 	private static final long U32_MAX = 0xFFFFFFFFL;
 	private static final int U64_BITS = 64;
@@ -253,17 +252,16 @@ public class ValueMut extends Native {
 	}
 
 	// The limits of the fixed-precision decimal kind: a 96-bit mantissa and a scale
-	// of at most 28.
-	// Its magnitude stays below 10^29, which is what the exponent checks below rely
-	// on.
+	// of at most 28. Its magnitude stays below 10^29, which is what the exponent
+	// checks below rely on.
 	private static final int DECIMAL_MAX_SCALE = 28;
 	private static final int DECIMAL_MAX_ADJUSTED_EXPONENT = 28;
 	private static final int DECIMAL_MIN_ADJUSTED_EXPONENT = -29;
 
 	// The limits of the arbitrary-precision kind in the SurrealDB 4.0 engine:
-	// 147455
-	// significant digits (131072 before the decimal point and 16383 after), an
-	// exponent of at most that magnitude, and a scale of at most twice that.
+	// 147455 significant digits (131072 before the decimal point and 16383 after),
+	// an exponent of at most that magnitude in the text it reads, and a scale of at
+	// most twice that.
 	static final int BIGDECIMAL_MAX_DIGITS = 131_072 + 16_383;
 	static final long BIGDECIMAL_MAX_EXPONENT = BIGDECIMAL_MAX_DIGITS;
 	static final long BIGDECIMAL_MAX_SCALE = 2L * BIGDECIMAL_MAX_DIGITS;
@@ -295,13 +293,10 @@ public class ValueMut extends Native {
 	}
 
 	// The text handed to the decimal parser. BigDecimal.toString() is what driver
-	// 2.2.0
-	// passed, but it can use an exponent, which the parser refuses, and expanding
-	// an
-	// exponent in Java costs memory proportional to it. So the exponent is expanded
-	// only
-	// when the value is a plausible decimal, and the others fail or round to zero
-	// up front.
+	// 2.2.0 passed, but it can use an exponent, which the parser refuses, and
+	// expanding an exponent in Java costs memory proportional to it. So the
+	// exponent is expanded only when the value is a plausible decimal, and the
+	// others fail or round to zero up front.
 	private static String decimalText(BigDecimal d) {
 		final String text = d.toString();
 		if (text.indexOf('E') < 0) {
@@ -367,13 +362,11 @@ public class ValueMut extends Native {
 	 */
 	static void checkBigDecimalLimits(BigDecimal d) {
 		// The rule of the engine's BigDecimal::from_str, applied to the value and not
-		// to
-		// one spelling of it (the engine reads 0.000...1 where it refuses 1E-294910):
-		// at most MAX_DIGITS significant digits, a scale of at most MAX_SCALE, and, for
-		// a
-		// negative scale, the digits of the expanded integer within MAX_DIGITS as well.
-		// A zero has no digits, and the engine stores it with a scale of 0 when the
-		// scale is negative.
+		// to one spelling of it (the engine reads 0.000...1 where it refuses
+		// 1E-294910): at most MAX_DIGITS significant digits, a scale of at most
+		// MAX_SCALE, and, for a negative scale, the digits of the expanded integer
+		// within MAX_DIGITS as well. A zero has no digits, and the engine stores it
+		// with a scale of 0 when the scale is negative.
 		final long precision = d.precision();
 		final long scale = d.scale();
 		final boolean zero = d.signum() == 0;

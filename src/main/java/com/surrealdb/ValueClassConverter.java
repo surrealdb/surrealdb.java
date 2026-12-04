@@ -29,9 +29,8 @@ import java.util.TreeSet;
 
 class ValueClassConverter<T> {
 
-	// Reflective access to record APIs (JDK 16+), looked up once.
-	// The library is compiled with --release 8, so we cannot reference
-	// Class.isRecord(),
+	// Reflective access to record APIs (JDK 16+), looked up once. The library is
+	// compiled with --release 8, so we cannot reference Class.isRecord(),
 	// Class.getRecordComponents() or java.lang.reflect.RecordComponent directly.
 	private static final Method IS_RECORD;
 	private static final Method GET_RECORD_COMPONENTS;
@@ -125,8 +124,7 @@ class ValueClassConverter<T> {
 		}
 		if (value.isString()) {
 			// A remote server stores a bound bigdecimal and a bound interval as a string,
-			// so
-			// typed fields of those kinds accept the string form.
+			// so typed fields of those kinds accept the string form.
 			if (type == BigDecimal.class || type == BigInteger.class) {
 				final String text = value.getString();
 				checkNumberText(text, type);

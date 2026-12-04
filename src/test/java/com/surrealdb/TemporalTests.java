@@ -164,8 +164,7 @@ public class TemporalTests {
 				}
 			}
 			// The first and last day of the range stand for -infinity and infinity: refused
-			// on
-			// write, and read back as those days.
+			// on write, and read back as those days.
 			assertThrows(IllegalArgumentException.class, () -> ValueMut.createDate(LocalDate.of(262142, 12, 31)));
 			assertThrows(IllegalArgumentException.class, () -> ValueMut.createDate(LocalDate.of(-262143, 1, 1)));
 			assertEquals(LocalDate.of(262142, 12, 31), eval(surreal, "<date> \"infinity\"").getDate());
@@ -693,8 +692,7 @@ public class TemporalTests {
 			assertEquals(LocalTime.of(20, 17, 40, 123_456_789), time.getTime());
 
 			// Typed fields coerce a datetime into a date or a timestamp, but not a duration
-			// into a
-			// time or a string into an interval
+			// into a time or a string into an interval
 			surreal.query("DEFINE TABLE temporal_remote SCHEMAFULL; DEFINE FIELD date ON temporal_remote TYPE date;"
 					+ " DEFINE FIELD timestamp ON temporal_remote TYPE timestamp;"
 					+ " DEFINE FIELD time ON temporal_remote TYPE time;"
