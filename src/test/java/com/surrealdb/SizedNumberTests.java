@@ -351,6 +351,36 @@ public class SizedNumberTests {
 	}
 
 	@Test
+	void aSizedNumberIsRefusedAnywhereInARecordIdKey() {
+		try (final Surreal surreal = connect()) {
+			// Nesting does not get around the guard: not through an Array, nor deeper
+			final java.util.List<java.lang.Object> sized = java.util.Arrays.asList(Array.of(ValueMut.createU8(1)),
+					Array.of("a", Array.of(1L, ValueMut.createF32(1f))),
+					Array.of(Array.of(Array.of(ValueMut.createU64(1)))), Array.of(ValueMut.createI16((short) 1)),
+					Array.of(ValueMut.createBigDecimalKind(new java.math.BigDecimal("1.5"))));
+			for (final java.lang.Object element : sized) {
+				final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Id.from(element));
+				assertTrue(e.getMessage().contains("record id key"), e.getMessage());
+				assertThrows(IllegalArgumentException.class, () -> Id.from("x", element));
+				assertThrows(IllegalArgumentException.class, () -> Id.fromList(java.util.Arrays.asList(element)));
+				assertThrows(IllegalArgumentException.class, () -> new RecordId("t", (Array) element));
+			}
+			// An object holding a sized number inside a key is refused as well
+			final Value object = surreal.query("RETURN { a: { b: 1u8 } }").take(0);
+			try (final com.surrealdb.Object o = object.getObject()) {
+				assertThrows(IllegalArgumentException.class, () -> new RecordId("t", o));
+				assertThrows(IllegalArgumentException.class, () -> Id.from(o));
+			}
+			// A ValueMut at any depth of a Java value is still refused, and plain values
+			// (every Java number is an i64 or f64) are accepted at any depth
+			assertTrue(Id.from(Array.of(ValueMut.createString("x"))) != null);
+			assertTrue(
+					Id.from(Array.of(1, 2L, (short) 3, (byte) 4, 5.5, 6.5f, "x", Array.of(7, Array.of(8L)))) != null);
+			assertTrue(new RecordId("sized_key", Array.of(1, Array.of(2L))) != null);
+		}
+	}
+
+	@Test
 	void historicalKindsAreUnchanged() {
 		try (final Surreal surreal = connect()) {
 			final Value i = eval(surreal, "5");

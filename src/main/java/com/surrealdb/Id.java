@@ -46,18 +46,59 @@ public class Id extends Native {
 	 */
 	public static Id fromList(List<?> elements) {
 		for (final java.lang.Object element : elements) {
-			if (element instanceof ValueMut) {
-				// Record id keys hold plain values: an integer is an i64, whatever its Java
-				// type. A
-				// ValueMut could carry a sized kind (u8, f32, ...) that would make the key
-				// differ.
-				throw new IllegalArgumentException("a ValueMut cannot be part of a record id key: pass a Java value"
-						+ " (a long, int or other Number is stored as an i64)");
-			}
+			checkKeyElement(element);
 		}
 		// Everything is boxed first, so a failure leaves nothing half handed over.
 		// The native side then takes ownership of the boxed values.
 		return new Id(newArrayId(ValueBoxing.boxAndTakePtrs(elements)));
+	}
+
+	private static final String SIZED_IN_KEY = "a ValueMut or a sized number (u8, f32, ...) cannot be part of a record id"
+			+ " key: pass a Java value (a long, int or other Number is stored as an i64)";
+
+	/**
+	 * Refuses what would make a key differ from the same Java values: a
+	 * {@link ValueMut}, which may carry a sized kind, and a sized number inside an
+	 * {@link Array} or an {@link Object} that is part of the key, at any depth.
+	 */
+	static void checkKeyElement(final java.lang.Object element) {
+		if (element instanceof ValueMut) {
+			throw new IllegalArgumentException(SIZED_IN_KEY);
+		}
+		if (element instanceof Array) {
+			for (final Value value : (Array) element) {
+				try {
+					checkKeyValue(value);
+				} finally {
+					value.close();
+				}
+			}
+		} else if (element instanceof Object) {
+			for (final Entry entry : (Object) element) {
+				try (final Value value = entry.getValue()) {
+					checkKeyValue(value);
+				} finally {
+					entry.close();
+				}
+			}
+		}
+	}
+
+	private static void checkKeyValue(final Value value) {
+		if (value.isNumber()) {
+			final NumberType type = value.getNumberType();
+			if (type != NumberType.INT && type != NumberType.FLOAT && type != NumberType.DECIMAL) {
+				throw new IllegalArgumentException(SIZED_IN_KEY + "; found " + type.name().toLowerCase());
+			}
+		} else if (value.isArray() || value.isSet()) {
+			try (final Array nested = value.isSet() ? value.getSet() : value.getArray()) {
+				checkKeyElement(nested);
+			}
+		} else if (value.isObject()) {
+			try (final Object nested = value.getObject()) {
+				checkKeyElement(nested);
+			}
+		}
 	}
 
 	private static native long newLongId(long id);

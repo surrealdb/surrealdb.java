@@ -1,5 +1,6 @@
 package com.surrealdb;
 
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -15,6 +16,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.Period;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -275,39 +277,62 @@ class ValueClassConverter<T> {
 				}
 				return dateTime.toLocalDate();
 			}
-			if (type == Instant.class) {
-				return dateTime.toInstant();
-			}
-			if (type == OffsetDateTime.class) {
-				return dateTime.toOffsetDateTime();
-			}
-			if (type == LocalDateTime.class) {
-				return dateTime.toLocalDateTime();
-			}
-			if (type == java.util.Date.class) {
-				return java.util.Date.from(dateTime.toInstant());
-			}
-			// The java.sql types are matched by name first so that runtimes
-			// without the java.sql module never load these classes.
-			final String typeName = type.getName();
-			if ("java.sql.Timestamp".equals(typeName)) {
-				return java.sql.Timestamp.from(dateTime.toInstant());
-			}
-			if ("java.sql.Date".equals(typeName)) {
-				return new java.sql.Date(dateTime.toInstant().toEpochMilli());
-			}
-			if ("java.sql.Time".equals(typeName)) {
-				return new java.sql.Time(dateTime.toInstant().toEpochMilli());
-			}
-			return dateTime;
+			final java.lang.Object converted = dateTimeAs(dateTime, type);
+			return converted != null ? converted : dateTime;
 		}
-		if (value.isTimestamp() && type == LocalDateTime.class) {
-			return value.getTimestamp();
+		if (value.isTimestamp()) {
+			// A timestamp has no zone: it is read as UTC, like a datetime and like the
+			// write side.
+			final LocalDateTime timestamp = value.getTimestamp();
+			if (type == LocalDateTime.class) {
+				return timestamp;
+			}
+			final java.lang.Object converted = dateTimeAs(timestamp.atZone(ZoneOffset.UTC), type);
+			if (converted != null) {
+				return converted;
+			}
+		}
+		if (value.isTime() && type == Duration.class) {
+			// The duration since midnight.
+			return Duration.ofNanos(value.getTime().toNanoOfDay());
 		}
 		if (value.isInterval() && type == Period.class) {
 			return periodOf(value.getInterval());
 		}
 		return convertSingleValue(value);
+	}
+
+	// A point in time as the declared Java type, or null when the type is not one
+	// of the date-time types.
+	private static java.lang.Object dateTimeAs(final ZonedDateTime dateTime, final Class<?> type) {
+		if (type == ZonedDateTime.class) {
+			return dateTime;
+		}
+		if (type == Instant.class) {
+			return dateTime.toInstant();
+		}
+		if (type == OffsetDateTime.class) {
+			return dateTime.toOffsetDateTime();
+		}
+		if (type == LocalDateTime.class) {
+			return dateTime.toLocalDateTime();
+		}
+		if (type == java.util.Date.class) {
+			return java.util.Date.from(dateTime.toInstant());
+		}
+		// The java.sql types are matched by name first so that runtimes
+		// without the java.sql module never load these classes.
+		final String typeName = type.getName();
+		if ("java.sql.Timestamp".equals(typeName)) {
+			return java.sql.Timestamp.from(dateTime.toInstant());
+		}
+		if ("java.sql.Date".equals(typeName)) {
+			return new java.sql.Date(dateTime.toInstant().toEpochMilli());
+		}
+		if ("java.sql.Time".equals(typeName)) {
+			return new java.sql.Time(dateTime.toInstant().toEpochMilli());
+		}
+		return null;
 	}
 
 	// The room, beyond the digits, for a sign, a decimal point and an exponent such
@@ -394,7 +419,9 @@ class ValueClassConverter<T> {
 			throw new SurrealException("The interval " + interval
 					+ " has a time part, which a java.time.Period cannot hold; read it as an Interval");
 		}
-		return interval.toPeriod();
+		// Normalised, so that 14 months read back as 1 year and 2 months and a
+		// Period of 1 year, 2 months and 3 days round-trips equal.
+		return interval.toPeriod().normalized();
 	}
 
 	// Convert a Value into the Java object suitable for the given declared type.
@@ -604,6 +631,49 @@ class ValueClassConverter<T> {
 		return null;
 	}
 
+	// The kind of a value, for an error message.
+	private static String kindOf(final Value value) {
+		if (value.isNull())
+			return "null";
+		if (value.isBoolean())
+			return "boolean";
+		if (value.isLong() || value.isBigInteger())
+			return "integer";
+		if (value.isDouble())
+			return "float";
+		if (value.isBigDecimal())
+			return "decimal";
+		if (value.isString())
+			return "string";
+		if (value.isRecordId())
+			return "record id";
+		if (value.isGeometry())
+			return "geometry";
+		if (value.isBytes())
+			return "bytes";
+		if (value.isUuid())
+			return "uuid";
+		if (value.isDuration())
+			return "duration";
+		if (value.isDateTime())
+			return "datetime";
+		if (value.isDate())
+			return "date";
+		if (value.isTime())
+			return "time";
+		if (value.isTimestamp())
+			return "timestamp";
+		if (value.isInterval())
+			return "interval";
+		if (value.isArray())
+			return "array";
+		if (value.isSet())
+			return "set";
+		if (value.isObject())
+			return "object";
+		return "unknown";
+	}
+
 	private static <T> T convert(Class<T> clazz, Object source) throws ReflectiveOperationException {
 		if (isRecord(clazz)) {
 			return convertRecord(clazz, source);
@@ -623,17 +693,23 @@ class ValueClassConverter<T> {
 					java.lang.Object converted = null;
 					try {
 						converted = convertValueToType(value, field.getType(), field.getGenericType());
+						if (converted == null && field.getType().isPrimitive()) {
+							// Leave primitive fields at their default value; setting null would throw.
+							continue;
+						}
+						try {
+							field.set(target, converted);
+						} catch (IllegalArgumentException e) {
+							throw new SurrealException("Cannot set the field '" + field.getName() + "' of type "
+									+ field.getGenericType().getTypeName() + " from a " + kindOf(value) + " value ("
+									+ (converted == null ? "null" : converted.getClass().getName()) + ")", e);
+						}
 					} finally {
 						// A Value field keeps the value itself.
 						if (converted != value) {
 							value.close();
 						}
 					}
-					if (converted == null && field.getType().isPrimitive()) {
-						// Leave primitive fields at their default value; setting null would throw.
-						continue;
-					}
-					field.set(target, converted);
 				}
 			}
 		}
@@ -723,7 +799,13 @@ class ValueClassConverter<T> {
 			}
 
 			@SuppressWarnings("unchecked")
-			final T instance = (T) meta.constructor.newInstance(args);
+			final T instance;
+			try {
+				instance = (T) meta.constructor.newInstance(args);
+			} catch (IllegalArgumentException e) {
+				throw new SurrealException(
+						"Cannot build the record " + clazz.getName() + ": " + describeMismatch(meta, args), e);
+			}
 			return instance;
 		} finally {
 			// Close every entry value, except one passed as-is to a Value component.
@@ -733,6 +815,18 @@ class ValueClassConverter<T> {
 				}
 			}
 		}
+	}
+
+	// Names the first record component that received a value of the wrong type.
+	private static String describeMismatch(final RecordMeta meta, final java.lang.Object[] args) {
+		for (int i = 0; i < args.length; i++) {
+			final Class<?> expected = MethodType.methodType(meta.types[i]).wrap().returnType();
+			if (args[i] != null && !expected.isInstance(args[i])) {
+				return "the component '" + meta.names[i] + "' of type " + meta.genericTypes[i].getTypeName()
+						+ " cannot take a " + args[i].getClass().getName();
+			}
+		}
+		return "a component value does not match its declared type";
 	}
 
 	private static boolean containsSame(final java.lang.Object[] array, final java.lang.Object element) {

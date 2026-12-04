@@ -102,7 +102,8 @@ public final class Interval {
 
 	/**
 	 * The months and days as a {@link Period} (the months are not folded into
-	 * years).
+	 * years). Call {@link Period#normalized()} to fold them: a {@code Period} field
+	 * of a POJO is read that way, so {@code P14M3D} reads back as {@code P1Y2M3D}.
 	 */
 	public Period toPeriod() {
 		return Period.of(0, months, days);

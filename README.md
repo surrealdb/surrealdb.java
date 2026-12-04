@@ -323,8 +323,11 @@ and microseconds).
 An `Interval` keeps its `months`, `days` and `micros` apart, because a month or a day has no fixed
 length. Its `toPeriod()` returns the months and days and `toDuration()` the microseconds. The same
 conversions work for POJO fields and for untyped maps and lists, and an `interval` also fills a
-`java.time.Period` field when it has no time part (otherwise a `SurrealException` is thrown). A
-`datetime` still fills a `LocalDateTime` field, read as UTC.
+`java.time.Period` field when it has no time part (otherwise a `SurrealException` is thrown). The
+`Period` field is normalised, so `Period.of(1, 2, 3)` round-trips equal, but an interval of `P14M3D`
+reads back as `P1Y2M3D`. A `datetime` still fills a `LocalDateTime` field, read as UTC, and a
+`timestamp` fills an `Instant`, `ZonedDateTime`, `OffsetDateTime`, `java.util.Date` or `java.sql`
+field the same way. A `time` also fills a `Duration` field, as the time since midnight.
 
 Writing: `LocalDate` is written as a `date`, `LocalTime` as a `time`, `Interval` as an `interval`
 and `Period` as an `interval` of its months (a year counts as twelve) and days. A `LocalDateTime`

@@ -1,6 +1,7 @@
 package com.surrealdb;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.surrealdb.pojos.InstantTargets;
 import com.surrealdb.pojos.TemporalHolder;
 import com.surrealdb.pojos.UntypedHolder;
 
@@ -301,7 +303,7 @@ public class TemporalTests {
 			// A string fills an Interval or Period field when it is the ISO form
 			assertEquals(new Interval(-1, 2, -3_000_000L),
 					eval(surreal, "{ interval: 'P-1M2DT-3S' }").get(TemporalHolder.class).interval);
-			assertEquals(Period.of(0, 14, 2), eval(surreal, "{ period: 'P1Y2M2D' }").get(TemporalHolder.class).period);
+			assertEquals(Period.of(1, 2, 2), eval(surreal, "{ period: 'P1Y2M2D' }").get(TemporalHolder.class).period);
 			for (final String bad : new String[]{"'nonsense'", "'1 month'", "'P1M1Y'", "''"}) {
 				final Value v = eval(surreal, "{ interval: " + bad + " }");
 				assertThrows(SurrealException.class, () -> v.get(TemporalHolder.class), bad);
@@ -369,8 +371,8 @@ public class TemporalTests {
 		assertEquals(in.time, out.time);
 		assertEquals(in.timestamp, out.timestamp);
 		assertEquals(in.interval, out.interval);
-		// The period comes back as months and days, the years folded in
-		assertEquals(Period.of(0, in.period.getYears() * 12 + in.period.getMonths(), in.period.getDays()), out.period);
+		// The period comes back normalised: the months are folded into years
+		assertEquals(in.period.normalized(), out.period);
 	}
 
 	@Test
@@ -428,6 +430,66 @@ public class TemporalTests {
 	}
 
 	@Test
+	void aTimestampFillsInstantFieldsAsUtcAndATimeFillsADuration() {
+		try (final Surreal surreal = connect()) {
+			final Value v = eval(surreal, "{ instant: ts\"2020-01-02T03:04:05.123456789\","
+					+ " zoned: ts\"2020-01-02T03:04:05.123456789\", offset: ts\"2020-01-02T03:04:05.123456789\","
+					+ " date: ts\"2020-01-02T03:04:05.123\", sqlTimestamp: ts\"2020-01-02T03:04:05.123\","
+					+ " duration: <time> \"01:02:03.5\" }");
+			final InstantTargets out = v.get(InstantTargets.class);
+			final Instant instant = Instant.parse("2020-01-02T03:04:05.123456789Z");
+			assertEquals(instant, out.instant);
+			assertEquals(instant.atZone(java.time.ZoneOffset.UTC), out.zoned);
+			assertEquals(instant.atOffset(java.time.ZoneOffset.UTC), out.offset);
+			assertEquals(java.util.Date.from(Instant.parse("2020-01-02T03:04:05.123Z")), out.date);
+			assertEquals(java.sql.Timestamp.from(Instant.parse("2020-01-02T03:04:05.123Z")), out.sqlTimestamp);
+			assertEquals(Duration.ofHours(1).plusMinutes(2).plusSeconds(3).plusMillis(500), out.duration);
+			// A time at midnight is a zero duration, and the end of the day is kept
+			assertEquals(Duration.ZERO,
+					eval(surreal, "{ duration: <time> \"00:00:00\" }").get(InstantTargets.class).duration);
+			assertEquals(Duration.ofNanos(LocalTime.MAX.toNanoOfDay()),
+					eval(surreal, "{ duration: <time> \"23:59:59.999999999\" }").get(InstantTargets.class).duration);
+			// Typed collections and maps take the same conversions
+			final Value list = eval(surreal, "[ts\"2020-01-02T03:04:05\"]");
+			assertEquals(LocalDateTime.of(2020, 1, 2, 3, 4, 5), list.getArray().get(0).getTimestamp());
+		}
+	}
+
+	@Test
+	void anIntervalFillsANormalisedPeriod() {
+		try (final Surreal surreal = connect()) {
+			final TemporalHolder out = bound(surreal, "{ period: $v }", ValueMut.createInterval(new Interval(14, 3, 0)))
+					.get(TemporalHolder.class);
+			assertEquals(Period.of(1, 2, 3), out.period);
+			assertEquals(Period.of(0, 14, 3).normalized(), out.period);
+			// Period.of(1, 2, 3) is written as 14 months and 3 days and round-trips equal
+			final TemporalHolder in = new TemporalHolder();
+			in.period = Period.of(1, 2, 3);
+			final TemporalHolder created = surreal.create(TemporalHolder.class, new RecordId("period_round_trip", 1L),
+					in);
+			assertEquals(in.period, created.period);
+			assertEquals(in.period,
+					surreal.query("SELECT * FROM ONLY period_round_trip:1").take(0).get(TemporalHolder.class).period);
+			// The Interval itself keeps the months unfolded
+			assertEquals(Period.of(0, 14, 3), new Interval(14, 3, 0).toPeriod());
+			assertEquals(Period.of(-1, -2, 3),
+					bound(surreal, "{ period: $v }", ValueMut.createInterval(new Interval(-14, 3, 0)))
+							.get(TemporalHolder.class).period);
+		}
+	}
+
+	@Test
+	void aValueOfTheWrongKindIsReportedWithTheFieldName() {
+		try (final Surreal surreal = connect()) {
+			final Value v = eval(surreal, "{ date: 'not a date' }");
+			final SurrealException e = assertThrows(SurrealException.class, () -> v.get(TemporalHolder.class));
+			assertTrue(e.getMessage().contains("'date'"), e.getMessage());
+			assertTrue(e.getMessage().contains("java.time.LocalDate"), e.getMessage());
+			assertTrue(e.getMessage().contains("string"), e.getMessage());
+		}
+	}
+
+	@Test
 	void pojoFieldsRoundTripEmbedded() {
 		try (final Surreal surreal = connect()) {
 			pojoFieldsRoundTrip(surreal);
@@ -458,7 +520,7 @@ public class TemporalTests {
 		// span
 		final TemporalHolder periodRow = surreal.query("SELECT period FROM ONLY temporal_pojo:1").take(0)
 				.get(TemporalHolder.class);
-		assertEquals(Period.of(0, 26, -5), periodRow.period);
+		assertEquals(Period.of(2, 2, -5), periodRow.period);
 	}
 
 	@Test
@@ -488,7 +550,7 @@ public class TemporalTests {
 			surreal.create(TemporalHolder.class, new RecordId("period_pojo", 1L), in);
 			assertEquals("interval", surreal.query("RETURN type::of(period_pojo:1.period)").take(0).getString());
 			assertEquals(new Interval(27, -4, 0), surreal.query("RETURN period_pojo:1.period").take(0).getInterval());
-			assertEquals(Period.of(0, 27, -4),
+			assertEquals(Period.of(2, 3, -4),
 					surreal.query("SELECT period FROM ONLY period_pojo:1").take(0).get(TemporalHolder.class).period);
 			// An interval with a time part cannot be a Period
 			final Value withTime = eval(surreal, "{ period: <interval> \"1 month 2 hours\" }");
