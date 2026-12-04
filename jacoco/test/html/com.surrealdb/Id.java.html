@@ -45,10 +45,87 @@ public class Id extends Native {
 	 * distinctly from {@code from(...)} to avoid a null-call overload ambiguity.
 	 */
 	public static Id fromList(List&lt;?&gt; elements) {
+<span class="fc bfc" id="L48" title="All 2 branches covered.">		for (final java.lang.Object element : elements) {</span>
+<span class="fc" id="L49">			checkKeyElement(element);</span>
+<span class="fc" id="L50">		}</span>
 		// Everything is boxed first, so a failure leaves nothing half handed over.
 		// The native side then takes ownership of the boxed values.
-<span class="fc" id="L50">		return new Id(newArrayId(ValueBoxing.boxAndTakePtrs(elements)));</span>
+<span class="fc" id="L53">		return new Id(newArrayId(ValueBoxing.boxAndTakePtrs(elements)));</span>
 	}
+
+	private static final String SIZED_IN_KEY = &quot;a ValueMut, a sized number (u8, f32, ...) or a bigdecimal cannot be part&quot;
+			+ &quot; of a record id key: pass a Java value (a long, int or other Number is stored as an i64)&quot;;
+
+	/**
+	 * Refuses what would make a key differ from the same Java values: a
+	 * {@link ValueMut}, which may carry a sized kind, and a sized number or a
+	 * bigdecimal inside an {@link Array}, an {@link Object}, a {@link RecordId} or
+	 * an {@link Id} that is part of the key, at any depth.
+	 */
+	static void checkKeyElement(final java.lang.Object element) {
+<span class="fc bfc" id="L66" title="All 2 branches covered.">		if (element instanceof ValueMut) {</span>
+<span class="fc" id="L67">			throw new IllegalArgumentException(SIZED_IN_KEY);</span>
+		}
+<span class="fc bfc" id="L69" title="All 2 branches covered.">		if (element instanceof Array) {</span>
+<span class="fc" id="L70">			try (final ValueIterator values = (ValueIterator) ((Array) element).iterator()) {</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">				while (values.hasNext()) {</span>
+<span class="fc" id="L72">					try (final Value value = values.next()) {</span>
+<span class="fc" id="L73">						checkKeyValue(value);</span>
+					}
+				}
+			}
+<span class="fc bfc" id="L77" title="All 2 branches covered.">		} else if (element instanceof Object) {</span>
+<span class="fc" id="L78">			try (final EntryIterator entries = (EntryIterator) ((Object) element).iterator()) {</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">				while (entries.hasNext()) {</span>
+<span class="fc" id="L80">					try (final Entry entry = entries.next(); final Value value = entry.getValue()) {</span>
+<span class="fc" id="L81">						checkKeyValue(value);</span>
+					}
+				}
+			}
+<span class="fc bfc" id="L85" title="All 2 branches covered.">		} else if (element instanceof RecordId) {</span>
+<span class="fc" id="L86">			final Id id = ((RecordId) element).getId();</span>
+			try {
+<span class="fc" id="L88">				checkKeyElement(id);</span>
+			} finally {
+<span class="fc" id="L90">				id.close();</span>
+			}
+<span class="fc bfc" id="L92" title="All 2 branches covered.">		} else if (element instanceof Id) {</span>
+<span class="fc" id="L93">			final Id id = (Id) element;</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">			if (id.isArray()) {</span>
+<span class="pc" id="L95">				try (final Array nested = id.getArray()) {</span>
+<span class="nc" id="L96">					checkKeyElement(nested);</span>
+				}
+<span class="pc bpc" id="L98" title="1 of 2 branches missed.">			} else if (id.isObject()) {</span>
+<span class="nc" id="L99">				try (final Object nested = id.getObject()) {</span>
+<span class="nc" id="L100">					checkKeyElement(nested);</span>
+				}
+			}
+		}
+<span class="fc" id="L104">	}</span>
+
+	private static void checkKeyValue(final Value value) {
+<span class="fc bfc" id="L107" title="All 2 branches covered.">		if (value.isNumber()) {</span>
+<span class="fc" id="L108">			final NumberType type = value.getNumberType();</span>
+<span class="pc bpc" id="L109" title="1 of 6 branches missed.">			if (type != NumberType.INT &amp;&amp; type != NumberType.FLOAT &amp;&amp; type != NumberType.DECIMAL) {</span>
+<span class="fc" id="L110">				throw new IllegalArgumentException(SIZED_IN_KEY + &quot;; found &quot; + type.name().toLowerCase());</span>
+			}
+<span class="pc bpc" id="L112" title="1 of 4 branches missed.">		} else if (value.isArray() || value.isSet()) {</span>
+<span class="pc bpc" id="L113" title="1 of 2 branches missed.">			try (final Array nested = value.isSet() ? value.getSet() : value.getArray()) {</span>
+<span class="fc" id="L114">				checkKeyElement(nested);</span>
+			}
+<span class="fc bfc" id="L116" title="All 2 branches covered.">		} else if (value.isObject()) {</span>
+<span class="pc" id="L117">			try (final Object nested = value.getObject()) {</span>
+<span class="nc" id="L118">				checkKeyElement(nested);</span>
+			}
+<span class="fc bfc" id="L120" title="All 2 branches covered.">		} else if (value.isRecordId()) {</span>
+<span class="fc" id="L121">			final RecordId nested = value.getRecordId();</span>
+			try {
+<span class="fc" id="L123">				checkKeyElement(nested);</span>
+			} finally {
+<span class="fc" id="L125">				nested.close();</span>
+			}
+		}
+<span class="fc" id="L128">	}</span>
 
 	private static native long newLongId(long id);
 
@@ -91,47 +168,47 @@ public class Id extends Native {
 
 	@Override
 	final NativeCleaner.Deleter deleter() {
-<span class="fc" id="L94">		return Id::deleteInstance;</span>
+<span class="fc" id="L171">		return Id::deleteInstance;</span>
 	}
 
 	final public boolean isLong() {
-<span class="fc" id="L98">		return isLong(getPtr());</span>
+<span class="fc" id="L175">		return isLong(getPtr());</span>
 	}
 
 	final public long getLong() {
-<span class="fc" id="L102">		return getLong(getPtr());</span>
+<span class="fc" id="L179">		return getLong(getPtr());</span>
 	}
 
 	final public boolean isString() {
-<span class="fc" id="L106">		return isString(getPtr());</span>
+<span class="fc" id="L183">		return isString(getPtr());</span>
 	}
 
 	final public String getString() {
-<span class="fc" id="L110">		return getString(getPtr());</span>
+<span class="fc" id="L187">		return getString(getPtr());</span>
 	}
 
 	final public boolean isUuid() {
-<span class="fc" id="L114">		return isUuid(getPtr());</span>
+<span class="fc" id="L191">		return isUuid(getPtr());</span>
 	}
 
 	final public UUID getUuid() {
-<span class="fc" id="L118">		return UUID.fromString(getUuid(getPtr()));</span>
+<span class="fc" id="L195">		return UUID.fromString(getUuid(getPtr()));</span>
 	}
 
 	final public boolean isArray() {
-<span class="fc" id="L122">		return isArray(getPtr());</span>
+<span class="fc" id="L199">		return isArray(getPtr());</span>
 	}
 
 	final public Array getArray() {
-<span class="fc" id="L126">		return new Array(getArray(getPtr()));</span>
+<span class="fc" id="L203">		return new Array(getArray(getPtr()));</span>
 	}
 
 	final public boolean isObject() {
-<span class="fc" id="L130">		return isObject(getPtr());</span>
+<span class="fc" id="L207">		return isObject(getPtr());</span>
 	}
 
 	final public Object getObject() {
-<span class="fc" id="L134">		return new Object(getObject(getPtr()));</span>
+<span class="fc" id="L211">		return new Object(getObject(getPtr()));</span>
 	}
 
 }

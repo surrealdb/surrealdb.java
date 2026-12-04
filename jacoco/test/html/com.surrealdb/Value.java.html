@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Value.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">surrealdb</a> &gt; <a href="index.source.html" class="el_package">com.surrealdb</a> &gt; <span class="el_source">Value.java</span></div><h1>Value.java</h1><pre class="source lang-java linenums">package com.surrealdb;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Optional;
@@ -16,8 +21,8 @@ import java.util.UUID;
 public class Value extends Native implements AutoCloseable {
 
 	Value(long ptr) {
-<span class="fc" id="L19">		super(ptr);</span>
-<span class="fc" id="L20">	}</span>
+<span class="fc" id="L24">		super(ptr);</span>
+<span class="fc" id="L25">	}</span>
 
 	private native boolean isNone(long ptr);
 
@@ -34,6 +39,14 @@ public class Value extends Native implements AutoCloseable {
 	private native boolean isLong(long ptr);
 
 	private native long getLong(long ptr);
+
+	private native boolean isBigInteger(long ptr);
+
+	private native String getBigInteger(long ptr);
+
+	private native boolean isNumber(long ptr);
+
+	private native String getNumberKind(long ptr);
 
 	private native boolean isBigDecimal(long ptr);
 
@@ -66,6 +79,22 @@ public class Value extends Native implements AutoCloseable {
 	private native boolean isDuration(long ptr);
 
 	private native long[] getDuration(long ptr);
+
+	private native boolean isDate(long ptr);
+
+	private native long getDate(long ptr);
+
+	private native boolean isTime(long ptr);
+
+	private native long getTime(long ptr);
+
+	private native boolean isTimestamp(long ptr);
+
+	private native long[] getTimestamp(long ptr);
+
+	private native boolean isInterval(long ptr);
+
+	private native long[] getInterval(long ptr);
 
 	private native boolean isBytes(long ptr);
 
@@ -110,115 +139,190 @@ public class Value extends Native implements AutoCloseable {
 
 	@Override
 	final NativeCleaner.Deleter deleter() {
-<span class="fc" id="L113">		return Value::deleteInstance;</span>
+<span class="fc" id="L142">		return Value::deleteInstance;</span>
 	}
 
 	public boolean isArray() {
-<span class="fc" id="L117">		return isArray(getPtr());</span>
+<span class="fc" id="L146">		return isArray(getPtr());</span>
 	}
 
 	public Array getArray() {
-<span class="fc" id="L121">		return new Array(getArray(getPtr()));</span>
+<span class="fc" id="L150">		return new Array(getArray(getPtr()));</span>
 	}
 
 	public boolean isObject() {
-<span class="fc" id="L125">		return isObject(getPtr());</span>
+<span class="fc" id="L154">		return isObject(getPtr());</span>
 	}
 
 	public Object getObject() {
-<span class="fc" id="L129">		return new Object(getObject(getPtr()));</span>
+<span class="fc" id="L158">		return new Object(getObject(getPtr()));</span>
 	}
 
 	public boolean isBoolean() {
-<span class="fc" id="L133">		return isBoolean(getPtr());</span>
+<span class="fc" id="L162">		return isBoolean(getPtr());</span>
 	}
 
 	public boolean getBoolean() {
-<span class="fc" id="L137">		return getBoolean(getPtr());</span>
+<span class="fc" id="L166">		return getBoolean(getPtr());</span>
 	}
 
+	/**
+	 * True for every floating-point number: &lt;code&gt;float&lt;/code&gt; (f64) and, with
+	 * SurrealDB 4.0, &lt;code&gt;f32&lt;/code&gt; and &lt;code&gt;f16&lt;/code&gt;.
+	 */
 	public boolean isDouble() {
-<span class="fc" id="L141">		return isDouble(getPtr());</span>
+<span class="fc" id="L174">		return isDouble(getPtr());</span>
 	}
 
+	/**
+	 * The value of a floating-point number as a &lt;code&gt;double&lt;/code&gt;. An
+	 * &lt;code&gt;f32&lt;/code&gt; or &lt;code&gt;f16&lt;/code&gt; widens exactly.
+	 */
 	public double getDouble() {
-<span class="fc" id="L145">		return getDouble(getPtr());</span>
+<span class="fc" id="L182">		return getDouble(getPtr());</span>
 	}
 
+	/**
+	 * True for every integer number whose value fits a Java &lt;code&gt;long&lt;/code&gt;:
+	 * &lt;code&gt;int&lt;/code&gt; (i64) and, with SurrealDB 4.0, &lt;code&gt;i8&lt;/code&gt;,
+	 * &lt;code&gt;u8&lt;/code&gt;, &lt;code&gt;i16&lt;/code&gt;, &lt;code&gt;u16&lt;/code&gt;, &lt;code&gt;i32&lt;/code&gt;,
+	 * &lt;code&gt;u32&lt;/code&gt;, and &lt;code&gt;u64&lt;/code&gt; up to {@link Long#MAX_VALUE}.
+	 * &lt;p&gt;
+	 * A &lt;code&gt;u64&lt;/code&gt; above {@link Long#MAX_VALUE} is never reported as a long,
+	 * it would wrap to a negative number. Check {@link #isBigInteger()} for it.
+	 */
 	public boolean isLong() {
-<span class="fc" id="L149">		return isLong(getPtr());</span>
+<span class="fc" id="L195">		return isLong(getPtr());</span>
 	}
 
+	/**
+	 * The value of an integer number as a &lt;code&gt;long&lt;/code&gt;.
+	 *
+	 * @throws SurrealException
+	 *             if the value is a &lt;code&gt;u64&lt;/code&gt; above {@link Long#MAX_VALUE};
+	 *             use {@link #getBigInteger()} instead.
+	 */
 	public long getLong() {
-<span class="fc" id="L153">		return getLong(getPtr());</span>
+<span class="fc" id="L206">		return getLong(getPtr());</span>
+	}
+
+	/**
+	 * True for an integer number that does not fit a Java &lt;code&gt;long&lt;/code&gt;, which
+	 * can only be a &lt;code&gt;u64&lt;/code&gt; above {@link Long#MAX_VALUE}. Exactly one of
+	 * {@link #isLong()} and {@code isBigInteger()} is true for an integer number.
+	 */
+	public boolean isBigInteger() {
+<span class="fc" id="L215">		return isBigInteger(getPtr());</span>
+	}
+
+	/**
+	 * The exact value of any integer number as a {@link BigInteger}, whatever its
+	 * width, including a &lt;code&gt;u64&lt;/code&gt; above {@link Long#MAX_VALUE}.
+	 */
+	public BigInteger getBigInteger() {
+<span class="fc" id="L223">		return new BigInteger(getBigInteger(getPtr()));</span>
+	}
+
+	/**
+	 * True for any number, whatever its kind.
+	 */
+	public boolean isNumber() {
+<span class="fc" id="L230">		return isNumber(getPtr());</span>
+	}
+
+	/**
+	 * The exact kind of a number, such as {@link NumberType#I8} or
+	 * {@link NumberType#FLOAT}. A 3.x server only produces {@link NumberType#INT},
+	 * {@link NumberType#FLOAT} and {@link NumberType#DECIMAL}.
+	 * &lt;p&gt;
+	 * Results keep their kind on the embedded engine and on a remote SurrealDB 4.0
+	 * server. Values you send are another matter: over a remote connection the SDK
+	 * writes plain CBOR, which has no form for the sized kinds, so a sized value
+	 * bound as a variable is sent widened (sized integers become
+	 * {@link NumberType#INT}, a &lt;code&gt;u64&lt;/code&gt; above {@link Long#MAX_VALUE}
+	 * becomes {@link NumberType#DECIMAL}, and &lt;code&gt;f16&lt;/code&gt;/&lt;code&gt;f32&lt;/code&gt;
+	 * become {@link NumberType#FLOAT}), unless a &lt;code&gt;TYPE&lt;/code&gt; schema field
+	 * converts it back.
+	 *
+	 * @throws NullPointerException
+	 *             if the value is not a number, see {@link #isNumber()}.
+	 */
+	public NumberType getNumberType() {
+<span class="fc" id="L251">		return NumberType.fromSurrealName(getNumberKind(getPtr()));</span>
 	}
 
 	public boolean isBigDecimal() {
-<span class="fc" id="L157">		return isBigDecimal(getPtr());</span>
+<span class="fc" id="L255">		return isBigDecimal(getPtr());</span>
+	}
+
+	// The text of a decimal or bigdecimal, for a caller that checks its size
+	// before parsing it.
+	String bigDecimalText() {
+<span class="fc" id="L261">		return getBigDecimal(getPtr());</span>
 	}
 
 	public BigDecimal getBigDecimal() {
-<span class="fc" id="L161">		return new BigDecimal(getBigDecimal(getPtr()));</span>
+<span class="fc" id="L265">		return new BigDecimal(getBigDecimal(getPtr()));</span>
 	}
 
 	public boolean isNull() {
-<span class="fc" id="L165">		return isNull(getPtr());</span>
+<span class="fc" id="L269">		return isNull(getPtr());</span>
 	}
 
 	public boolean isNone() {
-<span class="fc" id="L169">		return isNone(getPtr());</span>
+<span class="fc" id="L273">		return isNone(getPtr());</span>
 	}
 
 	public boolean isString() {
-<span class="fc" id="L173">		return isString(getPtr());</span>
+<span class="fc" id="L277">		return isString(getPtr());</span>
 	}
 
 	public String getString() {
-<span class="fc" id="L177">		return getString(getPtr());</span>
+<span class="fc" id="L281">		return getString(getPtr());</span>
 	}
 
 	public boolean isUuid() {
-<span class="fc" id="L181">		return isUuid(getPtr());</span>
+<span class="fc" id="L285">		return isUuid(getPtr());</span>
 	}
 
 	public UUID getUuid() {
-<span class="fc" id="L185">		return UUID.fromString(getUuid(getPtr()));</span>
+<span class="fc" id="L289">		return UUID.fromString(getUuid(getPtr()));</span>
 	}
 
 	public boolean isRecordId() {
-<span class="fc" id="L189">		return isRecordId(getPtr());</span>
+<span class="fc" id="L293">		return isRecordId(getPtr());</span>
 	}
 
 	public RecordId getRecordId() {
-<span class="fc" id="L193">		return new RecordId(getRecordId(getPtr()));</span>
+<span class="fc" id="L297">		return new RecordId(getRecordId(getPtr()));</span>
 	}
 
 	public boolean isFile() {
-<span class="fc" id="L197">		return isFile(getPtr());</span>
+<span class="fc" id="L301">		return isFile(getPtr());</span>
 	}
 
 	public FileRef getFile() {
-<span class="fc" id="L201">		return new FileRef(getFile(getPtr()));</span>
+<span class="fc" id="L305">		return new FileRef(getFile(getPtr()));</span>
 	}
 
 	public boolean isRange() {
-<span class="fc" id="L205">		return isRange(getPtr());</span>
+<span class="fc" id="L309">		return isRange(getPtr());</span>
 	}
 
 	/**
 	 * Start bound of the range (included or excluded), or empty if unbounded.
 	 */
 	public Optional&lt;Value&gt; getRangeStart() {
-<span class="fc" id="L212">		final long p = getRangeStart(getPtr());</span>
-<span class="fc bfc" id="L213" title="All 2 branches covered.">		return p == 0 ? Optional.empty() : Optional.of(new Value(p));</span>
+<span class="fc" id="L316">		final long p = getRangeStart(getPtr());</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">		return p == 0 ? Optional.empty() : Optional.of(new Value(p));</span>
 	}
 
 	/**
 	 * End bound of the range (included or excluded), or empty if unbounded.
 	 */
 	public Optional&lt;Value&gt; getRangeEnd() {
-<span class="fc" id="L220">		final long p = getRangeEnd(getPtr());</span>
-<span class="fc bfc" id="L221" title="All 2 branches covered.">		return p == 0 ? Optional.empty() : Optional.of(new Value(p));</span>
+<span class="fc" id="L324">		final long p = getRangeEnd(getPtr());</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">		return p == 0 ? Optional.empty() : Optional.of(new Value(p));</span>
 	}
 
 	/**
@@ -226,7 +330,7 @@ public class Value extends Native implements AutoCloseable {
 	 * {@code a&gt;..}). Also false when the range has no start bound.
 	 */
 	public boolean isRangeStartInclusive() {
-<span class="fc" id="L229">		return isRangeStartInclusive(getPtr());</span>
+<span class="fc" id="L333">		return isRangeStartInclusive(getPtr());</span>
 	}
 
 	/**
@@ -234,7 +338,7 @@ public class Value extends Native implements AutoCloseable {
 	 * {@code ..b}). Also false when the range has no end bound.
 	 */
 	public boolean isRangeEndInclusive() {
-<span class="fc" id="L237">		return isRangeEndInclusive(getPtr());</span>
+<span class="fc" id="L341">		return isRangeEndInclusive(getPtr());</span>
 	}
 
 	/**
@@ -242,64 +346,139 @@ public class Value extends Native implements AutoCloseable {
 	 * distinct from arrays, so {@link #isArray()} is false for them.
 	 */
 	public boolean isSet() {
-<span class="fc" id="L245">		return isSet(getPtr());</span>
+<span class="fc" id="L349">		return isSet(getPtr());</span>
 	}
 
 	/**
 	 * Returns the elements of this set, in the set's (sorted) order.
 	 */
 	public Array getSet() {
-<span class="fc" id="L252">		return new Array(getSet(getPtr()));</span>
+<span class="fc" id="L356">		return new Array(getSet(getPtr()));</span>
 	}
 
 	public boolean isTable() {
-<span class="fc" id="L256">		return isTable(getPtr());</span>
+<span class="fc" id="L360">		return isTable(getPtr());</span>
 	}
 
 	/**
 	 * Table name when this value is a table type.
 	 */
 	public String getTable() {
-<span class="fc" id="L263">		return getTable(getPtr());</span>
+<span class="fc" id="L367">		return getTable(getPtr());</span>
 	}
 
 	public boolean isBytes() {
-<span class="fc" id="L267">		return isBytes(getPtr());</span>
+<span class="fc" id="L371">		return isBytes(getPtr());</span>
 	}
 
 	public byte[] getBytes() {
-<span class="fc" id="L271">		return getBytes(getPtr());</span>
+<span class="fc" id="L375">		return getBytes(getPtr());</span>
 	}
 
 	public boolean isGeometry() {
-<span class="fc" id="L275">		return isGeometry(getPtr());</span>
+<span class="fc" id="L379">		return isGeometry(getPtr());</span>
 	}
 
 	public Geometry getGeometry() {
-<span class="fc" id="L279">		return new Geometry(getGeometry(getPtr()));</span>
+<span class="fc" id="L383">		return new Geometry(getGeometry(getPtr()));</span>
 	}
 
 	public boolean isDateTime() {
-<span class="fc" id="L283">		return isDateTime(getPtr());</span>
+<span class="fc" id="L387">		return isDateTime(getPtr());</span>
 	}
 
 	public ZonedDateTime getDateTime() {
-<span class="fc" id="L287">		final long[] timestamps = getDateTime(getPtr());</span>
-<span class="fc" id="L288">		final Instant instant = Instant.ofEpochSecond(timestamps[0], timestamps[1]);</span>
-<span class="fc" id="L289">		return ZonedDateTime.ofInstant(instant, ZoneId.of(&quot;UTC&quot;));</span>
+<span class="fc" id="L391">		final long[] timestamps = getDateTime(getPtr());</span>
+<span class="fc" id="L392">		final Instant instant = Instant.ofEpochSecond(timestamps[0], timestamps[1]);</span>
+<span class="fc" id="L393">		return ZonedDateTime.ofInstant(instant, ZoneId.of(&quot;UTC&quot;));</span>
 	}
 
 	public boolean isDuration() {
-<span class="fc" id="L293">		return isDuration(getPtr());</span>
+<span class="fc" id="L397">		return isDuration(getPtr());</span>
 	}
 
 	public Duration getDuration() {
-<span class="fc" id="L297">		final long[] duration = getDuration(getPtr());</span>
-<span class="fc" id="L298">		return Duration.ofSeconds(duration[0], duration[1]);</span>
+<span class="fc" id="L401">		final long[] duration = getDuration(getPtr());</span>
+<span class="fc" id="L402">		return Duration.ofSeconds(duration[0], duration[1]);</span>
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 &lt;code&gt;date&lt;/code&gt;: a calendar day without a
+	 * time or a time zone.
+	 */
+	public boolean isDate() {
+<span class="fc" id="L410">		return isDate(getPtr());</span>
+	}
+
+	/**
+	 * The &lt;code&gt;date&lt;/code&gt; as a {@link LocalDate}. SurrealDB's own
+	 * &lt;code&gt;infinity&lt;/code&gt; and &lt;code&gt;-infinity&lt;/code&gt; dates are the last and first
+	 * day of its range (year 262142 and -262143) and read as those days.
+	 */
+	public LocalDate getDate() {
+<span class="fc" id="L419">		return LocalDate.ofEpochDay(getDate(getPtr()));</span>
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 &lt;code&gt;time&lt;/code&gt;: a time of day without a
+	 * date or a time zone.
+	 */
+	public boolean isTime() {
+<span class="fc" id="L427">		return isTime(getPtr());</span>
+	}
+
+	/**
+	 * The &lt;code&gt;time&lt;/code&gt; as a {@link LocalTime}, with nanosecond precision.
+	 *
+	 * @throws SurrealException
+	 *             if the time is &lt;code&gt;24:00:00&lt;/code&gt;, which SurrealDB allows but
+	 *             {@link LocalTime} cannot hold (its last value is
+	 *             &lt;code&gt;23:59:59.999999999&lt;/code&gt;); read it with
+	 *             {@link #toString()} or cast it in the query instead
+	 */
+	public LocalTime getTime() {
+<span class="fc" id="L440">		final long nanos = getTime(getPtr());</span>
+<span class="fc bfc" id="L441" title="All 2 branches covered.">		if (nanos &gt;= NANOS_PER_DAY) {</span>
+<span class="fc" id="L442">			throw new SurrealException(&quot;The time 24:00:00 cannot be represented as a java.time.LocalTime&quot;);</span>
+		}
+<span class="fc" id="L444">		return LocalTime.ofNanoOfDay(nanos);</span>
+	}
+
+	private static final long NANOS_PER_DAY = 86_400_000_000_000L;
+
+	/**
+	 * Whether this is a SurrealDB 4.0 &lt;code&gt;timestamp&lt;/code&gt;: a date and time
+	 * without a time zone.
+	 */
+	public boolean isTimestamp() {
+<span class="fc" id="L454">		return isTimestamp(getPtr());</span>
+	}
+
+	/**
+	 * The &lt;code&gt;timestamp&lt;/code&gt; as a {@link LocalDateTime}, with nanosecond
+	 * precision. SurrealDB's &lt;code&gt;infinity&lt;/code&gt; and &lt;code&gt;-infinity&lt;/code&gt;
+	 * timestamps are the last and first instant of its range and read as those
+	 * instants.
+	 */
+	public LocalDateTime getTimestamp() {
+<span class="fc" id="L464">		final long[] parts = getTimestamp(getPtr());</span>
+<span class="fc" id="L465">		return LocalDateTime.ofEpochSecond(parts[0], (int) parts[1], ZoneOffset.UTC);</span>
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 &lt;code&gt;interval&lt;/code&gt;.
+	 */
+	public boolean isInterval() {
+<span class="fc" id="L472">		return isInterval(getPtr());</span>
+	}
+
+	public Interval getInterval() {
+<span class="fc" id="L476">		final long[] parts = getInterval(getPtr());</span>
+<span class="fc" id="L477">		return new Interval((int) parts[0], (int) parts[1], parts[2]);</span>
 	}
 
 	public &lt;T&gt; T get(Class&lt;T&gt; type) {
-<span class="fc" id="L302">		return new ValueClassConverter&lt;&gt;(type).convert(this);</span>
+<span class="fc" id="L481">		return new ValueClassConverter&lt;&gt;(type).convert(this);</span>
 	}
 
 	/**
@@ -308,9 +487,9 @@ public class Value extends Native implements AutoCloseable {
 	 */
 	final &lt;T&gt; T getAndClose(Class&lt;T&gt; type) {
 		try {
-<span class="fc" id="L311">			return get(type);</span>
+<span class="fc" id="L490">			return get(type);</span>
 		} finally {
-<span class="fc" id="L313">			close();</span>
+<span class="fc" id="L492">			close();</span>
 		}
 	}
 }

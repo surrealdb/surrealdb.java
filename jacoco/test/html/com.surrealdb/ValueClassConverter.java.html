@@ -1,14 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ValueClassConverter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">surrealdb</a> &gt; <a href="index.source.html" class="el_package">com.surrealdb</a> &gt; <span class="el_source">ValueClassConverter.java</span></div><h1>ValueClassConverter.java</h1><pre class="source lang-java linenums">package com.surrealdb;
 
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Instant;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.Period;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,9 +29,8 @@ import java.util.TreeSet;
 
 class ValueClassConverter&lt;T&gt; {
 
-	// Reflective access to record APIs (JDK 16+), looked up once.
-	// The library is compiled with --release 8, so we cannot reference
-	// Class.isRecord(),
+	// Reflective access to record APIs (JDK 16+), looked up once. The library is
+	// compiled with --release 8, so we cannot reference Class.isRecord(),
 	// Class.getRecordComponents() or java.lang.reflect.RecordComponent directly.
 	private static final Method IS_RECORD;
 	private static final Method GET_RECORD_COMPONENTS;
@@ -32,138 +39,472 @@ class ValueClassConverter&lt;T&gt; {
 	private static final Method RC_GET_GENERIC_TYPE;
 
 	static {
-<span class="fc" id="L35">		Method isRecord = null;</span>
-<span class="fc" id="L36">		Method getRecordComponents = null;</span>
-<span class="fc" id="L37">		Method rcGetName = null;</span>
-<span class="fc" id="L38">		Method rcGetType = null;</span>
-<span class="fc" id="L39">		Method rcGetGenericType = null;</span>
+<span class="fc" id="L42">		Method isRecord = null;</span>
+<span class="fc" id="L43">		Method getRecordComponents = null;</span>
+<span class="fc" id="L44">		Method rcGetName = null;</span>
+<span class="fc" id="L45">		Method rcGetType = null;</span>
+<span class="fc" id="L46">		Method rcGetGenericType = null;</span>
 		try {
-<span class="fc" id="L41">			isRecord = Class.class.getMethod(&quot;isRecord&quot;);</span>
-<span class="fc" id="L42">			getRecordComponents = Class.class.getMethod(&quot;getRecordComponents&quot;);</span>
-<span class="fc" id="L43">			final Class&lt;?&gt; rcClass = Class.forName(&quot;java.lang.reflect.RecordComponent&quot;);</span>
-<span class="fc" id="L44">			rcGetName = rcClass.getMethod(&quot;getName&quot;);</span>
-<span class="fc" id="L45">			rcGetType = rcClass.getMethod(&quot;getType&quot;);</span>
-<span class="fc" id="L46">			rcGetGenericType = rcClass.getMethod(&quot;getGenericType&quot;);</span>
-<span class="nc" id="L47">		} catch (ReflectiveOperationException ignored) {</span>
+<span class="fc" id="L48">			isRecord = Class.class.getMethod(&quot;isRecord&quot;);</span>
+<span class="fc" id="L49">			getRecordComponents = Class.class.getMethod(&quot;getRecordComponents&quot;);</span>
+<span class="fc" id="L50">			final Class&lt;?&gt; rcClass = Class.forName(&quot;java.lang.reflect.RecordComponent&quot;);</span>
+<span class="fc" id="L51">			rcGetName = rcClass.getMethod(&quot;getName&quot;);</span>
+<span class="fc" id="L52">			rcGetType = rcClass.getMethod(&quot;getType&quot;);</span>
+<span class="fc" id="L53">			rcGetGenericType = rcClass.getMethod(&quot;getGenericType&quot;);</span>
+<span class="nc" id="L54">		} catch (ReflectiveOperationException ignored) {</span>
 			// Pre-16 JVM: leave everything null and fall through to the POJO path.
-<span class="fc" id="L49">		}</span>
-<span class="fc" id="L50">		IS_RECORD = isRecord;</span>
-<span class="fc" id="L51">		GET_RECORD_COMPONENTS = getRecordComponents;</span>
-<span class="fc" id="L52">		RC_GET_NAME = rcGetName;</span>
-<span class="fc" id="L53">		RC_GET_TYPE = rcGetType;</span>
-<span class="fc" id="L54">		RC_GET_GENERIC_TYPE = rcGetGenericType;</span>
+<span class="fc" id="L56">		}</span>
+<span class="fc" id="L57">		IS_RECORD = isRecord;</span>
+<span class="fc" id="L58">		GET_RECORD_COMPONENTS = getRecordComponents;</span>
+<span class="fc" id="L59">		RC_GET_NAME = rcGetName;</span>
+<span class="fc" id="L60">		RC_GET_TYPE = rcGetType;</span>
+<span class="fc" id="L61">		RC_GET_GENERIC_TYPE = rcGetGenericType;</span>
 	}
 
 	private final Class&lt;T&gt; clazz;
 
-<span class="fc" id="L59">	ValueClassConverter(Class&lt;T&gt; clazz) {</span>
-<span class="fc" id="L60">		this.clazz = clazz;</span>
-<span class="fc" id="L61">	}</span>
+<span class="fc" id="L66">	ValueClassConverter(Class&lt;T&gt; clazz) {</span>
+<span class="fc" id="L67">		this.clazz = clazz;</span>
+<span class="fc" id="L68">	}</span>
 
 	private static boolean isRecord(Class&lt;?&gt; clazz) {
-<span class="pc bpc" id="L64" title="1 of 2 branches missed.">		if (IS_RECORD == null) {</span>
-<span class="nc" id="L65">			return false;</span>
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">		if (IS_RECORD == null) {</span>
+<span class="nc" id="L72">			return false;</span>
 		}
 		try {
-<span class="fc" id="L68">			return (Boolean) IS_RECORD.invoke(clazz);</span>
-<span class="nc" id="L69">		} catch (ReflectiveOperationException e) {</span>
-<span class="nc" id="L70">			return false;</span>
+<span class="fc" id="L75">			return (Boolean) IS_RECORD.invoke(clazz);</span>
+<span class="nc" id="L76">		} catch (ReflectiveOperationException e) {</span>
+<span class="nc" id="L77">			return false;</span>
 		}
 	}
 
 	private static java.lang.Object convertSingleValue(final Value value) {
-<span class="pc bpc" id="L75" title="1 of 2 branches missed.">		if (value.isNull())</span>
-<span class="nc" id="L76">			return null;</span>
-<span class="fc bfc" id="L77" title="All 2 branches covered.">		if (value.isBoolean())</span>
-<span class="fc" id="L78">			return value.getBoolean();</span>
-<span class="pc bpc" id="L79" title="1 of 2 branches missed.">		if (value.isDouble())</span>
-<span class="nc" id="L80">			return value.getDouble();</span>
-<span class="fc bfc" id="L81" title="All 2 branches covered.">		if (value.isLong())</span>
-<span class="fc" id="L82">			return value.getLong();</span>
-<span class="fc bfc" id="L83" title="All 2 branches covered.">		if (value.isString())</span>
-<span class="fc" id="L84">			return value.getString();</span>
-<span class="pc bpc" id="L85" title="1 of 2 branches missed.">		if (value.isRecordId())</span>
-<span class="nc" id="L86">			return value.getRecordId();</span>
-<span class="fc bfc" id="L87" title="All 2 branches covered.">		if (value.isGeometry())</span>
-<span class="fc" id="L88">			return value.getGeometry();</span>
-<span class="fc bfc" id="L89" title="All 2 branches covered.">		if (value.isBigDecimal())</span>
-<span class="fc" id="L90">			return value.getBigDecimal();</span>
-<span class="pc bpc" id="L91" title="1 of 2 branches missed.">		if (value.isBytes())</span>
-<span class="nc" id="L92">			return value.getBytes();</span>
-<span class="pc bpc" id="L93" title="1 of 2 branches missed.">		if (value.isUuid())</span>
-<span class="nc" id="L94">			return value.getUuid();</span>
-<span class="pc bpc" id="L95" title="1 of 2 branches missed.">		if (value.isDuration())</span>
-<span class="fc" id="L96">			return value.getDuration();</span>
-<span class="nc bnc" id="L97" title="All 2 branches missed.">		if (value.isDateTime())</span>
-<span class="nc" id="L98">			return value.getDateTime();</span>
-<span class="nc" id="L99">		throw new SurrealException(&quot;Unsupported value: &quot; + value);</span>
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">		if (value.isNull())</span>
+<span class="nc" id="L83">			return null;</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">		if (value.isBoolean())</span>
+<span class="fc" id="L85">			return value.getBoolean();</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">		if (value.isDouble())</span>
+<span class="fc" id="L87">			return value.getDouble();</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">		if (value.isLong())</span>
+<span class="fc" id="L89">			return value.getLong();</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">		if (value.isBigInteger())</span>
+<span class="fc" id="L91">			return value.getBigInteger();</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">		if (value.isString())</span>
+<span class="fc" id="L93">			return value.getString();</span>
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">		if (value.isRecordId())</span>
+<span class="nc" id="L95">			return value.getRecordId();</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">		if (value.isGeometry())</span>
+<span class="fc" id="L97">			return value.getGeometry();</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">		if (value.isBigDecimal())</span>
+<span class="fc" id="L99">			return value.getBigDecimal();</span>
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">		if (value.isBytes())</span>
+<span class="nc" id="L101">			return value.getBytes();</span>
+<span class="pc bpc" id="L102" title="1 of 2 branches missed.">		if (value.isUuid())</span>
+<span class="nc" id="L103">			return value.getUuid();</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">		if (value.isDuration())</span>
+<span class="fc" id="L105">			return value.getDuration();</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">		if (value.isDateTime())</span>
+<span class="fc" id="L107">			return value.getDateTime();</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">		if (value.isDate())</span>
+<span class="fc" id="L109">			return value.getDate();</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">		if (value.isTime())</span>
+<span class="fc" id="L111">			return value.getTime();</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">		if (value.isTimestamp())</span>
+<span class="fc" id="L113">			return value.getTimestamp();</span>
+<span class="pc bpc" id="L114" title="1 of 2 branches missed.">		if (value.isInterval())</span>
+<span class="fc" id="L115">			return value.getInterval();</span>
+<span class="nc" id="L116">		throw new SurrealException(&quot;Unsupported value: &quot; + value);</span>
 	}
 
 	// Type-aware single-value conversion: returns the boxed Java object that
 	// Field.set / Constructor.newInstance will auto-unbox into the target slot.
 	private static java.lang.Object convertSingleValueTyped(final Value value, final Class&lt;?&gt; type) {
-<span class="fc bfc" id="L105" title="All 2 branches covered.">		if (value.isNull()) {</span>
-<span class="fc" id="L106">			return null;</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">		if (value.isNull()) {</span>
+<span class="fc" id="L123">			return null;</span>
 		}
-<span class="fc bfc" id="L108" title="All 2 branches covered.">		if (value.isDouble()) {</span>
-<span class="fc" id="L109">			final double d = value.getDouble();</span>
-<span class="fc bfc" id="L110" title="All 4 branches covered.">			if (type == Float.TYPE || type == Float.class) {</span>
-<span class="fc" id="L111">				return (float) d;</span>
-			}
-<span class="fc" id="L113">			return d;</span>
-		}
-<span class="fc bfc" id="L115" title="All 2 branches covered.">		if (value.isLong()) {</span>
-<span class="fc" id="L116">			final long l = value.getLong();</span>
-<span class="fc bfc" id="L117" title="All 4 branches covered.">			if (type == Integer.TYPE || type == Integer.class) {</span>
-<span class="fc" id="L118">				return (int) l;</span>
-			}
-<span class="fc bfc" id="L120" title="All 4 branches covered.">			if (type == Short.TYPE || type == Short.class) {</span>
-<span class="fc" id="L121">				return (short) l;</span>
-			}
-<span class="fc" id="L123">			return l;</span>
-		}
-<span class="fc bfc" id="L125" title="All 2 branches covered.">		if (value.isRecordId()) {</span>
-<span class="fc bfc" id="L126" title="All 2 branches covered.">			if (type == Id.class) {</span>
-<span class="fc" id="L127">				final RecordId recordId = value.getRecordId();</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">		if (value.isString()) {</span>
+			// A remote server stores a bound bigdecimal and a bound interval as a string,
+			// so typed fields of those kinds accept the string form.
+<span class="fc bfc" id="L128" title="All 4 branches covered.">			if (type == BigDecimal.class || type == BigInteger.class) {</span>
+<span class="fc" id="L129">				final String text = value.getString();</span>
+<span class="fc" id="L130">				checkNumberText(text, type);</span>
+				final BigDecimal decimal;
 				try {
-<span class="fc" id="L129">					return recordId.getId();</span>
+<span class="fc" id="L133">					decimal = new BigDecimal(text);</span>
+<span class="fc" id="L134">				} catch (NumberFormatException e) {</span>
+<span class="fc" id="L135">					throw new SurrealException(&quot;The string '&quot; + abbreviate(text)</span>
+<span class="fc" id="L136">							+ &quot;' is not a number, so it does not fit in &quot; + type.getName());</span>
+<span class="fc" id="L137">				}</span>
+<span class="fc" id="L138">				checkNumberLimits(decimal, type);</span>
+<span class="fc bfc" id="L139" title="All 2 branches covered.">				if (type == BigDecimal.class) {</span>
+<span class="fc" id="L140">					return decimal;</span>
+				}
+<span class="fc" id="L142">				return toBigIntegerChecked(decimal, type);</span>
+			}
+<span class="fc bfc" id="L144" title="All 4 branches covered.">			if (type == Interval.class || type == Period.class) {</span>
+<span class="fc" id="L145">				final String text = value.getString();</span>
+				final Interval interval;
+				try {
+<span class="fc" id="L148">					interval = Interval.parse(text);</span>
+<span class="fc" id="L149">				} catch (IllegalArgumentException e) {</span>
+<span class="fc" id="L150">					throw new SurrealException(</span>
+<span class="fc" id="L151">							&quot;The string '&quot; + abbreviate(text) + &quot;' is not an interval: &quot; + e.getMessage());</span>
+<span class="fc" id="L152">				}</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">				if (type == Interval.class) {</span>
+<span class="fc" id="L154">					return interval;</span>
+				}
+<span class="fc" id="L156">				return periodOf(interval);</span>
+			}
+		}
+<span class="fc bfc" id="L159" title="All 4 branches covered.">		if (value.isDuration() &amp;&amp; type == LocalTime.class) {</span>
+			// A remote server stores a bound time as a duration since midnight.
+<span class="fc" id="L161">			final Duration duration = value.getDuration();</span>
+<span class="pc bpc" id="L162" title="1 of 4 branches missed.">			if (duration.isNegative() || duration.compareTo(Duration.ofDays(1)) &gt;= 0) {</span>
+<span class="fc" id="L163">				throw new SurrealException(&quot;The duration &quot; + duration</span>
+						+ &quot; is not a time of day (it must be at least 0 and less than 24 hours)&quot;);
+			}
+<span class="fc" id="L166">			return LocalTime.ofNanoOfDay(duration.toNanos());</span>
+		}
+<span class="fc bfc" id="L168" title="All 2 branches covered.">		if (type == BigDecimal.class) {</span>
+			// Every numeric kind fills a BigDecimal field exactly (a decimal or bigdecimal
+			// falls through to the generic branch below).
+<span class="fc bfc" id="L171" title="All 2 branches covered.">			if (value.isLong()) {</span>
+<span class="fc" id="L172">				return BigDecimal.valueOf(value.getLong());</span>
+			}
+<span class="fc bfc" id="L174" title="All 2 branches covered.">			if (value.isBigInteger()) {</span>
+<span class="fc" id="L175">				return new BigDecimal(value.getBigInteger());</span>
+			}
+<span class="fc bfc" id="L177" title="All 2 branches covered.">			if (value.isDouble()) {</span>
+<span class="fc" id="L178">				final double d = value.getDouble();</span>
+<span class="fc bfc" id="L179" title="All 4 branches covered.">				if (Double.isNaN(d) || Double.isInfinite(d)) {</span>
+<span class="fc" id="L180">					throw new SurrealException(&quot;Value &quot; + d + &quot; does not fit in &quot; + type.getName());</span>
+				}
+<span class="fc" id="L182">				return BigDecimal.valueOf(d);</span>
+			}
+		}
+		// Sized numbers (SurrealDB 4.0) are read through the width-agnostic accessors:
+		// every integer kind arrives as a long (or BigInteger above Long.MAX_VALUE) and
+		// every floating-point kind as a double, then is narrowed or widened to the
+		// declared Java type. Narrowing truncates, as it always did for int and short.
+<span class="fc bfc" id="L189" title="All 2 branches covered.">		if (value.isDouble()) {</span>
+<span class="fc" id="L190">			final double d = value.getDouble();</span>
+<span class="fc bfc" id="L191" title="All 4 branches covered.">			if (type == Float.TYPE || type == Float.class) {</span>
+				// NaN and the infinities pass through; a finite double that rounds to an
+				// infinity as a float does not fit (3.4028235e38 still rounds to the largest
+				// float, as it always did).
+<span class="fc bfc" id="L195" title="All 4 branches covered.">				if (!Double.isInfinite(d) &amp;&amp; Float.isInfinite((float) d)) {</span>
+<span class="fc" id="L196">					throw new SurrealException(</span>
+<span class="fc" id="L197">							&quot;Value &quot; + d + &quot; does not fit in &quot; + type.getName() + &quot;; use a field of type double&quot;);</span>
+				}
+<span class="fc" id="L199">				return (float) d;</span>
+			}
+<span class="fc" id="L201">			return d;</span>
+		}
+<span class="fc bfc" id="L203" title="All 2 branches covered.">		if (value.isLong()) {</span>
+<span class="fc" id="L204">			final long l = value.getLong();</span>
+<span class="fc bfc" id="L205" title="All 4 branches covered.">			if (type == Integer.TYPE || type == Integer.class) {</span>
+<span class="fc bfc" id="L206" title="All 4 branches covered.">				if (l &lt; Integer.MIN_VALUE || l &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L207">					throw doesNotFit(l, type);</span>
+				}
+<span class="fc" id="L209">				return (int) l;</span>
+			}
+<span class="fc bfc" id="L211" title="All 4 branches covered.">			if (type == Short.TYPE || type == Short.class) {</span>
+<span class="fc bfc" id="L212" title="All 4 branches covered.">				if (l &lt; Short.MIN_VALUE || l &gt; Short.MAX_VALUE) {</span>
+<span class="fc" id="L213">					throw doesNotFit(l, type);</span>
+				}
+<span class="fc" id="L215">				return (short) l;</span>
+			}
+<span class="fc bfc" id="L217" title="All 4 branches covered.">			if (type == Byte.TYPE || type == Byte.class) {</span>
+<span class="fc bfc" id="L218" title="All 4 branches covered.">				if (l &lt; Byte.MIN_VALUE || l &gt; Byte.MAX_VALUE) {</span>
+<span class="fc" id="L219">					throw doesNotFit(l, type);</span>
+				}
+<span class="fc" id="L221">				return (byte) l;</span>
+			}
+<span class="fc bfc" id="L223" title="All 4 branches covered.">			if (type == Float.TYPE || type == Float.class) {</span>
+<span class="fc" id="L224">				return (float) l;</span>
+			}
+<span class="fc bfc" id="L226" title="All 4 branches covered.">			if (type == Double.TYPE || type == Double.class) {</span>
+<span class="fc" id="L227">				return (double) l;</span>
+			}
+<span class="fc bfc" id="L229" title="All 2 branches covered.">			if (type == BigInteger.class) {</span>
+<span class="fc" id="L230">				return BigInteger.valueOf(l);</span>
+			}
+<span class="fc" id="L232">			return l;</span>
+		}
+<span class="fc bfc" id="L234" title="All 2 branches covered.">		if (value.isBigInteger()) {</span>
+			// A u64 above Long.MAX_VALUE must not wrap into a negative long.
+<span class="fc" id="L236">			final BigInteger big = value.getBigInteger();</span>
+<span class="pc bpc" id="L237" title="1 of 4 branches missed.">			if (type == Float.TYPE || type == Float.class) {</span>
+<span class="fc" id="L238">				final float f = big.floatValue();</span>
+<span class="pc bpc" id="L239" title="1 of 2 branches missed.">				if (Float.isInfinite(f)) {</span>
+<span class="nc" id="L240">					throw new SurrealException(</span>
+<span class="nc" id="L241">							&quot;Value &quot; + big + &quot; does not fit in &quot; + type.getName() + &quot;; use a field of type double&quot;);</span>
+				}
+<span class="fc" id="L243">				return f;</span>
+			}
+<span class="pc bpc" id="L245" title="2 of 4 branches missed.">			if (type == Double.TYPE || type == Double.class) {</span>
+<span class="nc" id="L246">				return big.doubleValue();</span>
+			}
+<span class="pc bpc" id="L248" title="1 of 4 branches missed.">			if (type == BigInteger.class || type.isAssignableFrom(BigInteger.class)) {</span>
+<span class="fc" id="L249">				return big;</span>
+			}
+<span class="fc" id="L251">			throw new SurrealException(&quot;Value &quot; + big + &quot; does not fit in &quot; + type.getName());</span>
+		}
+<span class="fc bfc" id="L253" title="All 4 branches covered.">		if (value.isBigDecimal() &amp;&amp; type == BigInteger.class) {</span>
+			// A decimal holds a u64 above Long.MAX_VALUE on servers that widen it, and a
+			// large BigInteger is written as a decimal. Only an integral value converts.
+<span class="fc" id="L256">			return toBigIntegerChecked(value.getBigDecimal(), type);</span>
+		}
+<span class="fc bfc" id="L258" title="All 2 branches covered.">		if (value.isRecordId()) {</span>
+<span class="fc bfc" id="L259" title="All 2 branches covered.">			if (type == Id.class) {</span>
+<span class="fc" id="L260">				final RecordId recordId = value.getRecordId();</span>
+				try {
+<span class="fc" id="L262">					return recordId.getId();</span>
 				} finally {
-<span class="fc" id="L131">					recordId.close();</span>
+<span class="fc" id="L264">					recordId.close();</span>
 				}
 			}
-<span class="fc" id="L134">			return value.getRecordId();</span>
+<span class="fc" id="L267">			return value.getRecordId();</span>
 		}
-<span class="fc bfc" id="L136" title="All 2 branches covered.">		if (value.isDateTime()) {</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">		if (value.isDateTime()) {</span>
 			// Value.getDateTime() returns the datetime at UTC, so LocalDateTime
 			// keeps the same interpretation as the write side (ValueMut).
-<span class="fc" id="L139">			final ZonedDateTime dateTime = value.getDateTime();</span>
-<span class="fc bfc" id="L140" title="All 2 branches covered.">			if (type == Instant.class) {</span>
-<span class="fc" id="L141">				return dateTime.toInstant();</span>
+<span class="fc" id="L272">			final ZonedDateTime dateTime = value.getDateTime();</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">			if (type == LocalDate.class) {</span>
+				// A remote server stores a bound date as the datetime at midnight UTC.
+<span class="fc bfc" id="L275" title="All 2 branches covered.">				if (!dateTime.toLocalTime().equals(LocalTime.MIDNIGHT)) {</span>
+<span class="fc" id="L276">					throw new SurrealException(&quot;The datetime &quot; + dateTime + &quot; has a time part, so it is not a date&quot;);</span>
+				}
+<span class="fc" id="L278">				return dateTime.toLocalDate();</span>
 			}
-<span class="fc bfc" id="L143" title="All 2 branches covered.">			if (type == OffsetDateTime.class) {</span>
-<span class="fc" id="L144">				return dateTime.toOffsetDateTime();</span>
-			}
-<span class="fc bfc" id="L146" title="All 2 branches covered.">			if (type == LocalDateTime.class) {</span>
-<span class="fc" id="L147">				return dateTime.toLocalDateTime();</span>
-			}
-<span class="fc bfc" id="L149" title="All 2 branches covered.">			if (type == java.util.Date.class) {</span>
-<span class="fc" id="L150">				return java.util.Date.from(dateTime.toInstant());</span>
-			}
-			// The java.sql types are matched by name first so that runtimes
-			// without the java.sql module never load these classes.
-<span class="fc" id="L154">			final String typeName = type.getName();</span>
-<span class="fc bfc" id="L155" title="All 2 branches covered.">			if (&quot;java.sql.Timestamp&quot;.equals(typeName)) {</span>
-<span class="fc" id="L156">				return java.sql.Timestamp.from(dateTime.toInstant());</span>
-			}
-<span class="fc bfc" id="L158" title="All 2 branches covered.">			if (&quot;java.sql.Date&quot;.equals(typeName)) {</span>
-<span class="fc" id="L159">				return new java.sql.Date(dateTime.toInstant().toEpochMilli());</span>
-			}
-<span class="fc bfc" id="L161" title="All 2 branches covered.">			if (&quot;java.sql.Time&quot;.equals(typeName)) {</span>
-<span class="fc" id="L162">				return new java.sql.Time(dateTime.toInstant().toEpochMilli());</span>
-			}
-<span class="fc" id="L164">			return dateTime;</span>
+<span class="fc" id="L280">			final java.lang.Object converted = dateTimeAs(dateTime, type);</span>
+<span class="fc bfc" id="L281" title="All 2 branches covered.">			return converted != null ? converted : dateTime;</span>
 		}
-<span class="fc" id="L166">		return convertSingleValue(value);</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">		if (value.isTimestamp()) {</span>
+			// A timestamp has no zone: it is read as UTC, like a datetime and like the
+			// write side.
+<span class="fc" id="L286">			final LocalDateTime timestamp = value.getTimestamp();</span>
+<span class="pc bpc" id="L287" title="1 of 2 branches missed.">			if (type == LocalDateTime.class) {</span>
+<span class="nc" id="L288">				return timestamp;</span>
+			}
+<span class="fc bfc" id="L290" title="All 2 branches covered.">			if (type == LocalDate.class) {</span>
+				// Like a datetime, a timestamp fills a date only at midnight.
+<span class="fc bfc" id="L292" title="All 2 branches covered.">				if (!timestamp.toLocalTime().equals(LocalTime.MIDNIGHT)) {</span>
+<span class="fc" id="L293">					throw new SurrealException(&quot;The timestamp &quot; + timestamp + &quot; has a time part, so it is not a date&quot;);</span>
+				}
+<span class="fc" id="L295">				return timestamp.toLocalDate();</span>
+			}
+			// The same zone as a datetime, so that equal instants are equal values.
+<span class="fc" id="L298">			final java.lang.Object converted = dateTimeAs(timestamp.atZone(ZoneId.of(&quot;UTC&quot;)), type);</span>
+<span class="pc bpc" id="L299" title="1 of 2 branches missed.">			if (converted != null) {</span>
+<span class="fc" id="L300">				return converted;</span>
+			}
+		}
+<span class="fc bfc" id="L303" title="All 4 branches covered.">		if (value.isTime() &amp;&amp; type == Duration.class) {</span>
+			// The duration since midnight.
+<span class="fc" id="L305">			return Duration.ofNanos(value.getTime().toNanoOfDay());</span>
+		}
+<span class="fc bfc" id="L307" title="All 4 branches covered.">		if (value.isInterval() &amp;&amp; type == Period.class) {</span>
+<span class="fc" id="L308">			return periodOf(value.getInterval());</span>
+		}
+<span class="fc" id="L310">		return convertSingleValue(value);</span>
+	}
+
+	// A point in time as the declared Java type, or null when the type is not one
+	// of the date-time types.
+	private static java.lang.Object dateTimeAs(final ZonedDateTime dateTime, final Class&lt;?&gt; type) {
+<span class="fc bfc" id="L316" title="All 2 branches covered.">		if (type == ZonedDateTime.class) {</span>
+<span class="fc" id="L317">			return dateTime;</span>
+		}
+<span class="fc bfc" id="L319" title="All 2 branches covered.">		if (type == Instant.class) {</span>
+<span class="fc" id="L320">			return dateTime.toInstant();</span>
+		}
+<span class="fc bfc" id="L322" title="All 2 branches covered.">		if (type == OffsetDateTime.class) {</span>
+<span class="fc" id="L323">			return dateTime.toOffsetDateTime();</span>
+		}
+<span class="fc bfc" id="L325" title="All 2 branches covered.">		if (type == LocalDateTime.class) {</span>
+<span class="fc" id="L326">			return dateTime.toLocalDateTime();</span>
+		}
+<span class="fc bfc" id="L328" title="All 2 branches covered.">		if (type == java.util.Date.class) {</span>
+<span class="fc" id="L329">			return java.util.Date.from(dateTime.toInstant());</span>
+		}
+		// The java.sql types are matched by name first so that runtimes
+		// without the java.sql module never load these classes.
+<span class="fc" id="L333">		final String typeName = type.getName();</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">		if (&quot;java.sql.Timestamp&quot;.equals(typeName)) {</span>
+<span class="fc" id="L335">			return java.sql.Timestamp.from(dateTime.toInstant());</span>
+		}
+<span class="fc bfc" id="L337" title="All 2 branches covered.">		if (&quot;java.sql.Date&quot;.equals(typeName)) {</span>
+<span class="fc" id="L338">			return new java.sql.Date(dateTime.toInstant().toEpochMilli());</span>
+		}
+<span class="fc bfc" id="L340" title="All 2 branches covered.">		if (&quot;java.sql.Time&quot;.equals(typeName)) {</span>
+<span class="fc" id="L341">			return new java.sql.Time(dateTime.toInstant().toEpochMilli());</span>
+		}
+<span class="fc" id="L343">		return null;</span>
+	}
+
+	// The room, beyond the longest positional text, for a sign, a decimal point and
+	// an exponent such as E+147455.
+	private static final int NUMBER_TEXT_SLACK = 32;
+
+	// Refuses a string that cannot be a number within the engine's limits before
+	// BigDecimal parses it: parsing takes time quadratic in the number of digits
+	// (seconds for a few hundred thousand). A cheap scan counts the significant
+	// digits, which are the real limit. The length is bounded by the longest
+	// positional text of a value the engine accepts, a scale of 294910 (such as
+	// 0.000...1, which a remote server sends back), plus a little room for the sign
+	// and the point. Zeros before the first non-zero digit are not significant.
+	private static void checkNumberText(final String text, final Class&lt;?&gt; type) {
+<span class="fc" id="L358">		final int max = ValueMut.BIGDECIMAL_MAX_DIGITS;</span>
+<span class="fc" id="L359">		final int length = text.length();</span>
+<span class="fc bfc" id="L360" title="All 2 branches covered.">		if (length &gt; ValueMut.BIGDECIMAL_MAX_SCALE + NUMBER_TEXT_SLACK) {</span>
+<span class="fc" id="L361">			throw new SurrealException(&quot;The string of &quot; + length + &quot; characters is too long for a number: the engine &quot;</span>
+					+ &quot;accepts at most &quot; + max + &quot; significant digits and a scale of &quot; + ValueMut.BIGDECIMAL_MAX_SCALE
+<span class="fc" id="L363">					+ &quot;, so it does not fit in &quot; + type.getName());</span>
+		}
+<span class="fc" id="L365">		int digits = 0;</span>
+<span class="fc" id="L366">		boolean leading = true;</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">		for (int i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L368">			final char c = text.charAt(i);</span>
+<span class="pc bpc" id="L369" title="1 of 4 branches missed.">			if (c == 'e' || c == 'E') {</span>
+<span class="fc" id="L370">				break;</span>
+			}
+			// BigDecimal reads the digits of any script, so they are all counted.
+<span class="fc bfc" id="L373" title="All 2 branches covered.">			if (Character.isDigit(c)) {</span>
+<span class="fc bfc" id="L374" title="All 4 branches covered.">				if (leading &amp;&amp; Character.digit(c, 10) == 0) {</span>
+<span class="fc" id="L375">					continue;</span>
+				}
+<span class="fc" id="L377">				leading = false;</span>
+<span class="fc" id="L378">				digits++;</span>
+			}
+		}
+<span class="fc bfc" id="L381" title="All 2 branches covered.">		if (digits &gt; max) {</span>
+<span class="fc" id="L382">			throw new SurrealException(&quot;The string has &quot; + digits + &quot; digits, more than the &quot; + max</span>
+<span class="fc" id="L383">					+ &quot; the engine accepts, so it does not fit in &quot; + type.getName());</span>
+		}
+<span class="fc" id="L385">	}</span>
+
+	private static String abbreviate(final String text) {
+<span class="fc bfc" id="L388" title="All 2 branches covered.">		return text.length() &lt;= 60 ? text : text.substring(0, 40) + &quot;... (&quot; + text.length() + &quot; characters)&quot;;</span>
+	}
+
+	/**
+	 * Refuses a number beyond the engine's limits (147455 digits and an exponent of
+	 * the same size) before anything expands it: a value such as 1E+100000000 is
+	 * cheap to hold but costs gigabytes to write out.
+	 */
+	private static void checkNumberLimits(final BigDecimal decimal, final Class&lt;?&gt; type) {
+		try {
+<span class="fc" id="L398">			ValueMut.checkBigDecimalLimits(decimal);</span>
+<span class="fc" id="L399">		} catch (IllegalArgumentException e) {</span>
+<span class="fc" id="L400">			throw new SurrealException(e.getMessage() + &quot;, so it does not fit in &quot; + type.getName());</span>
+<span class="fc" id="L401">		}</span>
+<span class="fc" id="L402">	}</span>
+
+	private static BigInteger toBigIntegerChecked(final BigDecimal decimal, final Class&lt;?&gt; type) {
+<span class="fc" id="L405">		checkNumberLimits(decimal, type);</span>
+		try {
+<span class="fc" id="L407">			return decimal.toBigIntegerExact();</span>
+<span class="fc" id="L408">		} catch (ArithmeticException e) {</span>
+<span class="fc" id="L409">			throw new SurrealException(&quot;Value &quot; + abbreviate(decimal.toString())</span>
+<span class="fc" id="L410">					+ &quot; is not an integer, so it does not fit in &quot; + type.getName());</span>
+		}
+	}
+
+	private static SurrealException doesNotFit(final long value, final Class&lt;?&gt; type) {
+<span class="fc bfc" id="L415" title="All 4 branches covered.">		final boolean intTarget = type == Integer.TYPE || type == Integer.class;</span>
+<span class="fc bfc" id="L416" title="All 4 branches covered.">		final boolean shortTarget = type == Short.TYPE || type == Short.class;</span>
+		final String holder;
+<span class="pc bpc" id="L418" title="1 of 8 branches missed.">		if (!shortTarget &amp;&amp; !intTarget &amp;&amp; value &gt;= Short.MIN_VALUE &amp;&amp; value &lt;= Short.MAX_VALUE) {</span>
+<span class="fc" id="L419">			holder = &quot;short, int or long&quot;;</span>
+<span class="pc bpc" id="L420" title="2 of 6 branches missed.">		} else if (!intTarget &amp;&amp; value &gt;= Integer.MIN_VALUE &amp;&amp; value &lt;= Integer.MAX_VALUE) {</span>
+<span class="fc" id="L421">			holder = &quot;int or long&quot;;</span>
+		} else {
+<span class="fc" id="L423">			holder = &quot;long&quot;;</span>
+		}
+<span class="fc" id="L425">		return new SurrealException(</span>
+<span class="fc" id="L426">				&quot;Value &quot; + value + &quot; does not fit in &quot; + type.getName() + &quot;; use a field of type &quot; + holder);</span>
+	}
+
+	private static Period periodOf(final Interval interval) {
+<span class="fc bfc" id="L430" title="All 2 branches covered.">		if (interval.getMicros() != 0) {</span>
+<span class="fc" id="L431">			throw new SurrealException(&quot;The interval &quot; + interval</span>
+					+ &quot; has a time part, which a java.time.Period cannot hold; read it as an Interval&quot;);
+		}
+		// Normalised, so that 14 months read back as 1 year and 2 months and a
+		// Period of 1 year, 2 months and 3 days round-trips equal.
+<span class="fc" id="L436">		return interval.toPeriod().normalized();</span>
+	}
+
+	// The elements of a byte[] field, each read without expanding anything: a
+	// number never needs more than a short text to be a byte, so a longer decimal
+	// text (the engine prints 1e147000 in full) is refused before it is parsed.
+	private static byte[] convertBytes(final Value value) {
+<span class="pc bpc" id="L443" title="1 of 2 branches missed.">		try (final Array array = value.isSet() ? value.getSet() : value.getArray();</span>
+<span class="fc" id="L444">				final ValueIterator elements = elements(array)) {</span>
+<span class="fc" id="L445">			final byte[] bytes = new byte[array.len()];</span>
+<span class="fc" id="L446">			int i = 0;</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">			while (elements.hasNext()) {</span>
+<span class="fc" id="L448">				try (final Value element = elements.next()) {</span>
+					final java.lang.Object e;
+<span class="fc bfc" id="L450" title="All 2 branches covered.">					if (element.isBigDecimal()) {</span>
+<span class="fc" id="L451">						final String text = element.bigDecimalText();</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">						if (text.length() &gt; 64) {</span>
+<span class="fc" id="L453">							throw new SurrealException(&quot;Element &quot; + i + &quot; of the byte array is &quot; + abbreviate(text)</span>
+									+ &quot;, which is not a byte (it must be a whole number from -128 to 255)&quot;);
+						}
+<span class="fc" id="L456">						e = new BigDecimal(text);</span>
+<span class="fc" id="L457">					} else {</span>
+<span class="fc" id="L458">						e = convertSingleValue(element);</span>
+					}
+<span class="fc" id="L460">					bytes[i] = byteOf(e, i);</span>
+<span class="fc" id="L461">					i++;</span>
+				}
+			}
+<span class="fc" id="L464">			return bytes;</span>
+		}
+	}
+
+	// An element of a byte[] field. The write side stores each byte as 0..255, so
+	// that range is read back (200 is the byte -56), as is a signed -128..127. A
+	// whole number of any kind is accepted (1.0 and 1dec are 1, as in 2.x); a
+	// fraction or a value out of range is not.
+	private static byte byteOf(final java.lang.Object e, final int index) {
+<span class="pc bpc" id="L473" title="1 of 2 branches missed.">		if (!(e instanceof Number)) {</span>
+<span class="nc bnc" id="L474" title="All 2 branches missed.">			throw new SurrealException(&quot;Cannot convert &quot; + (e == null ? &quot;null&quot; : e.getClass()) + &quot; to byte&quot;);</span>
+		}
+<span class="fc" id="L476">		BigDecimal whole = null;</span>
+<span class="pc bpc" id="L477" title="1 of 4 branches missed.">		if (e instanceof Double || e instanceof Float) {</span>
+<span class="fc" id="L478">			final double d = ((Number) e).doubleValue();</span>
+<span class="fc bfc" id="L479" title="All 8 branches covered.">			if (!Double.isNaN(d) &amp;&amp; !Double.isInfinite(d) &amp;&amp; d == Math.rint(d) &amp;&amp; Math.abs(d) &lt; 1e6) {</span>
+<span class="fc" id="L480">				whole = BigDecimal.valueOf((long) d);</span>
+			}
+<span class="fc bfc" id="L482" title="All 2 branches covered.">		} else if (e instanceof BigDecimal) {</span>
+<span class="fc" id="L483">			final BigDecimal decimal = (BigDecimal) e;</span>
+			// The magnitude is tested first from the precision and scale alone, so a huge
+			// exponent or a very long run of digits is never expanded or stripped.
+<span class="fc bfc" id="L486" title="All 2 branches covered.">			if (decimal.signum() == 0) {</span>
+<span class="fc" id="L487">				whole = BigDecimal.ZERO;</span>
+			} else {
+<span class="fc" id="L489">				final long integerDigits = (long) decimal.precision() - decimal.scale();</span>
+<span class="pc bpc" id="L490" title="3 of 6 branches missed.">				if (integerDigits &gt;= 1 &amp;&amp; integerDigits &lt;= 3 &amp;&amp; decimal.precision() &lt;= 64</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">						&amp;&amp; decimal.stripTrailingZeros().scale() &lt;= 0) {</span>
+<span class="fc" id="L492">					whole = decimal;</span>
+				}
+			}
+<span class="fc bfc" id="L495" title="All 2 branches covered.">		} else if (e instanceof BigInteger) {</span>
+<span class="pc bpc" id="L496" title="1 of 2 branches missed.">			if (((BigInteger) e).bitLength() &lt; 32) {</span>
+<span class="nc" id="L497">				whole = new BigDecimal((BigInteger) e);</span>
+			}
+		} else {
+<span class="fc" id="L500">			whole = BigDecimal.valueOf(((Number) e).longValue());</span>
+		}
+<span class="fc bfc" id="L502" title="All 4 branches covered.">		if (whole == null || whole.compareTo(BigDecimal.valueOf(Byte.MIN_VALUE)) &lt; 0</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">				|| whole.compareTo(BigDecimal.valueOf(255)) &gt; 0) {</span>
+<span class="fc" id="L504">			throw new SurrealException(&quot;Element &quot; + index + &quot; of the byte array is &quot; + e</span>
+					+ &quot;, which is not a byte (it must be a whole number from -128 to 255)&quot;);
+		}
+<span class="fc" id="L507">		return (byte) whole.intValue();</span>
 	}
 
 	// Convert a Value into the Java object suitable for the given declared type.
@@ -171,94 +512,119 @@ class ValueClassConverter&lt;T&gt; {
 	// path.
 	private static java.lang.Object convertValueToType(final Value value, final Class&lt;?&gt; type, final Type genericType)
 			throws ReflectiveOperationException {
-<span class="fc bfc" id="L174" title="All 2 branches covered.">		if (Value.class.equals(type)) {</span>
-<span class="fc" id="L175">			return value;</span>
+<span class="fc bfc" id="L515" title="All 2 branches covered.">		if (Value.class.equals(type)) {</span>
+<span class="fc" id="L516">			return value;</span>
 		}
-<span class="fc bfc" id="L177" title="All 4 branches covered.">		if (value.isArray() || value.isSet()) {</span>
-<span class="fc" id="L178">			final Class&lt;?&gt; elementType = firstTypeArgumentRaw(genericType);</span>
-<span class="fc" id="L179">			final Type elementGenericType = firstTypeArgument(genericType);</span>
-<span class="fc" id="L180">			final List&lt;java.lang.Object&gt; list = convertArray(value, elementType, elementGenericType);</span>
-<span class="fc bfc" id="L181" title="All 2 branches covered.">			if (Set.class.isAssignableFrom(type)) {</span>
-<span class="fc" id="L182">				return newSet(type, list);</span>
-			}
-<span class="fc bfc" id="L184" title="All 2 branches covered.">			if (type == byte[].class) {</span>
-<span class="fc" id="L185">				final byte[] bytes = new byte[list.size()];</span>
-<span class="fc bfc" id="L186" title="All 2 branches covered.">				for (int i = 0; i &lt; list.size(); i++) {</span>
-<span class="fc" id="L187">					final java.lang.Object e = list.get(i);</span>
-<span class="pc bpc" id="L188" title="1 of 2 branches missed.">					if (e instanceof Number) {</span>
-<span class="fc" id="L189">						bytes[i] = ((Number) e).byteValue();</span>
-					} else {
-<span class="nc" id="L191">						throw new SurrealException(</span>
-<span class="nc bnc" id="L192" title="All 2 branches missed.">								&quot;Cannot convert &quot; + (e == null ? &quot;null&quot; : e.getClass()) + &quot; to byte&quot;);</span>
-					}
-				}
-<span class="fc" id="L195">				return bytes;</span>
-			}
-<span class="fc bfc" id="L197" title="All 2 branches covered.">			if (Optional.class.equals(type)) {</span>
-<span class="fc" id="L198">				return Optional.of(list);</span>
-			}
-<span class="fc" id="L200">			return list;</span>
+<span class="pc bpc" id="L518" title="3 of 6 branches missed.">		if (type == byte[].class &amp;&amp; (value.isArray() || value.isSet())) {</span>
+<span class="fc" id="L519">			return convertBytes(value);</span>
 		}
-<span class="fc bfc" id="L202" title="All 2 branches covered.">		if (value.isObject()) {</span>
-<span class="fc bfc" id="L203" title="All 2 branches covered.">			if (Map.class.isAssignableFrom(type)) {</span>
-<span class="fc" id="L204">				final Class&lt;?&gt; valueType = secondTypeArgumentRaw(genericType);</span>
-<span class="pc bpc" id="L205" title="1 of 2 branches missed.">				if (valueType == null) {</span>
-<span class="nc" id="L206">					throw new SurrealException(&quot;Unsupported map type for: &quot; + genericType);</span>
+<span class="fc bfc" id="L521" title="All 4 branches covered.">		if (value.isArray() || value.isSet()) {</span>
+			// An Optional&lt;List&lt;X&gt;&gt; or Optional&lt;Set&lt;X&gt;&gt; holds the collection: its elements
+			// are typed by the argument of the collection, not by the Optional's.
+<span class="fc" id="L524">			final boolean optional = Optional.class.equals(type);</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">			final Type collectionGeneric = optional ? firstTypeArgument(genericType) : genericType;</span>
+<span class="fc bfc" id="L526" title="All 2 branches covered.">			final Class&lt;?&gt; collectionType = optional ? rawType(collectionGeneric) : type;</span>
+<span class="fc" id="L527">			final Class&lt;?&gt; elementType = firstTypeArgumentRaw(collectionGeneric);</span>
+<span class="fc" id="L528">			final Type elementGenericType = firstTypeArgument(collectionGeneric);</span>
+<span class="fc" id="L529">			final List&lt;java.lang.Object&gt; list = convertArray(value, elementType, elementGenericType);</span>
+<span class="pc bpc" id="L530" title="1 of 4 branches missed.">			if (collectionType != null &amp;&amp; Set.class.isAssignableFrom(collectionType)) {</span>
+<span class="fc" id="L531">				final Set&lt;java.lang.Object&gt; set = newSet(collectionType, list);</span>
+<span class="fc bfc" id="L532" title="All 2 branches covered.">				return optional ? Optional.of(set) : set;</span>
+			}
+<span class="fc bfc" id="L534" title="All 2 branches covered.">			if (Optional.class.equals(type)) {</span>
+<span class="fc" id="L535">				return Optional.of(list);</span>
+			}
+<span class="fc" id="L537">			return list;</span>
+		}
+<span class="fc bfc" id="L539" title="All 2 branches covered.">		if (value.isObject()) {</span>
+<span class="fc bfc" id="L540" title="All 2 branches covered.">			if (Map.class.isAssignableFrom(type)) {</span>
+<span class="fc" id="L541">				final Class&lt;?&gt; valueType = secondTypeArgumentRaw(genericType);</span>
+<span class="pc bpc" id="L542" title="1 of 2 branches missed.">				if (valueType == null) {</span>
+<span class="nc" id="L543">					throw new SurrealException(&quot;Unsupported map type for: &quot; + genericType);</span>
 				}
-<span class="fc" id="L208">				final Map&lt;String, java.lang.Object&gt; map = new HashMap&lt;&gt;();</span>
-<span class="fc" id="L209">				try (final Object object = value.getObject(); final EntryIterator entries = entries(object)) {</span>
-<span class="fc bfc" id="L210" title="All 2 branches covered.">					while (entries.hasNext()) {</span>
-<span class="fc" id="L211">						try (final Entry mapEntry = entries.next(); final Value entryValue = mapEntry.getValue()) {</span>
+<span class="fc" id="L545">				final Map&lt;String, java.lang.Object&gt; map = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L546">				try (final Object object = value.getObject(); final EntryIterator entries = entries(object)) {</span>
+<span class="fc bfc" id="L547" title="All 2 branches covered.">					while (entries.hasNext()) {</span>
+<span class="fc" id="L548">						try (final Entry mapEntry = entries.next(); final Value entryValue = mapEntry.getValue()) {</span>
 							// todo - array support inside maps
-<span class="fc bfc" id="L213" title="All 2 branches covered.">							if (entryValue.isObject()) {</span>
-<span class="fc" id="L214">								map.put(mapEntry.getKey(), convertObject(valueType, entryValue));</span>
+<span class="fc bfc" id="L550" title="All 2 branches covered.">							if (entryValue.isObject()) {</span>
+<span class="fc" id="L551">								map.put(mapEntry.getKey(), convertObject(valueType, entryValue));</span>
 							} else {
-<span class="fc" id="L216">								map.put(mapEntry.getKey(), convertSingleValue(entryValue));</span>
+<span class="fc" id="L553">								map.put(mapEntry.getKey(),</span>
+<span class="fc" id="L554">										convertScalar(entryValue, valueType, secondTypeArgument(genericType)));</span>
 							}
 						}
 					}
 				}
-<span class="fc" id="L221">				return map;</span>
+<span class="fc" id="L559">				return map;</span>
 			}
-<span class="pc bpc" id="L223" title="1 of 2 branches missed.">			if (Optional.class.equals(type)) {</span>
-<span class="nc" id="L224">				final Class&lt;?&gt; innerType = firstTypeArgumentRaw(genericType);</span>
-<span class="nc bnc" id="L225" title="All 2 branches missed.">				if (innerType == null) {</span>
-<span class="nc" id="L226">					throw new SurrealException(&quot;Unsupported Optional type for: &quot; + genericType);</span>
+<span class="pc bpc" id="L561" title="1 of 2 branches missed.">			if (Optional.class.equals(type)) {</span>
+<span class="nc" id="L562">				final Class&lt;?&gt; innerType = firstTypeArgumentRaw(genericType);</span>
+<span class="nc bnc" id="L563" title="All 2 branches missed.">				if (innerType == null) {</span>
+<span class="nc" id="L564">					throw new SurrealException(&quot;Unsupported Optional type for: &quot; + genericType);</span>
 				}
-<span class="nc" id="L228">				return Optional.of(convertObject(innerType, value));</span>
+<span class="nc" id="L566">				return Optional.of(convertObject(innerType, value));</span>
 			}
-<span class="fc" id="L230">			return convertObject(type, value);</span>
+<span class="fc" id="L568">			return convertObject(type, value);</span>
 		}
 		// scalar value
-<span class="fc bfc" id="L233" title="All 2 branches covered.">		if (Optional.class.equals(type)) {</span>
-<span class="fc" id="L234">			final Class&lt;?&gt; innerType = firstTypeArgumentRaw(genericType);</span>
-<span class="pc bpc" id="L235" title="1 of 2 branches missed.">			final java.lang.Object converted = innerType == null</span>
-<span class="nc" id="L236">					? convertSingleValue(value)</span>
-<span class="fc" id="L237">					: convertSingleValueTyped(value, innerType);</span>
-<span class="fc bfc" id="L238" title="All 2 branches covered.">			return converted == null ? Optional.empty() : Optional.of(converted);</span>
+<span class="fc bfc" id="L571" title="All 2 branches covered.">		if (Optional.class.equals(type)) {</span>
+<span class="fc" id="L572">			final Class&lt;?&gt; innerType = firstTypeArgumentRaw(genericType);</span>
+<span class="fc" id="L573">			final java.lang.Object converted = convertScalar(value, innerType, firstTypeArgument(genericType));</span>
+<span class="fc bfc" id="L574" title="All 2 branches covered.">			return converted == null ? Optional.empty() : Optional.of(converted);</span>
 		}
-<span class="fc" id="L240">		return convertSingleValueTyped(value, type);</span>
+<span class="fc" id="L576">		return convertSingleValueTyped(value, type);</span>
 	}
 
 	private static java.lang.Object convertArrayElement(final Value value, final Class&lt;?&gt; elementType,
 			final Type elementGenericType) throws ReflectiveOperationException {
-<span class="fc bfc" id="L245" title="All 2 branches covered.">		if (value.isObject()) {</span>
-<span class="pc bpc" id="L246" title="1 of 2 branches missed.">			if (elementType == null) {</span>
-<span class="nc" id="L247">				throw new SurrealException(&quot;Unsupported element type for array&quot;);</span>
+<span class="fc bfc" id="L581" title="All 2 branches covered.">		if (value.isObject()) {</span>
+<span class="pc bpc" id="L582" title="1 of 2 branches missed.">			if (elementType == null) {</span>
+<span class="nc" id="L583">				throw new SurrealException(&quot;Unsupported element type for array&quot;);</span>
 			}
-<span class="fc" id="L249">			return convertObject(elementType, value);</span>
+<span class="fc" id="L585">			return convertObject(elementType, value);</span>
 		}
-<span class="fc bfc" id="L251" title="All 4 branches covered.">		if (value.isArray() || value.isSet()) {</span>
+<span class="fc bfc" id="L587" title="All 4 branches covered.">		if (value.isArray() || value.isSet()) {</span>
 			// A nested collection is converted to the collection type declared for the
 			// element (List&lt;Set&lt;T&gt;&gt;, Set&lt;Set&lt;T&gt;&gt;, List&lt;List&lt;Pojo&gt;&gt;), with the generic
 			// type of that element, not of the outer collection.
-<span class="pc bpc" id="L255" title="2 of 4 branches missed.">			if (elementType == null || Value.class.equals(elementType)) {</span>
-<span class="nc" id="L256">				return convertArray(value, elementType, elementGenericType);</span>
+<span class="pc bpc" id="L591" title="2 of 4 branches missed.">			if (elementType == null || Value.class.equals(elementType)) {</span>
+<span class="nc" id="L592">				return convertArray(value, elementType, elementGenericType);</span>
 			}
-<span class="fc" id="L258">			return convertValueToType(value, elementType, elementGenericType);</span>
+<span class="fc" id="L594">			return convertValueToType(value, elementType, elementGenericType);</span>
 		}
-		// Preserve the historical behaviour: scalar array elements are type-agnostic.
-<span class="fc" id="L261">		return convertSingleValue(value);</span>
+<span class="fc" id="L596">		return convertScalar(value, elementType, elementGenericType);</span>
+	}
+
+	// A scalar collection element or map value is read as the declared type, so a
+	// List&lt;BigInteger&gt;, Set&lt;LocalDate&gt; or Map&lt;String, BigDecimal&gt; holds those types
+	// whatever form a server stores them in. Without a specific declared type (no
+	// type argument, Object, Value or a type variable) the stored kind decides.
+	private static java.lang.Object convertScalar(final Value value, final Class&lt;?&gt; declared,
+			final Type declaredGeneric) {
+<span class="pc bpc" id="L605" title="2 of 6 branches missed.">		if (declared == null || declared == java.lang.Object.class || Value.class.equals(declared)) {</span>
+<span class="fc" id="L606">			return convertSingleValue(value);</span>
+		}
+<span class="fc bfc" id="L608" title="All 2 branches covered.">		if (Optional.class.equals(declared)) {</span>
+			// An Optional&lt;X&gt; element or map value holds the element typed by X, and a
+			// null is an empty Optional.
+<span class="fc" id="L611">			final java.lang.Object inner = convertScalar(value, firstTypeArgumentRaw(declaredGeneric),</span>
+<span class="fc" id="L612">					firstTypeArgument(declaredGeneric));</span>
+<span class="fc bfc" id="L613" title="All 2 branches covered.">			return inner == null ? Optional.empty() : Optional.of(inner);</span>
+		}
+<span class="fc" id="L615">		final java.lang.Object converted = convertSingleValueTyped(value, declared);</span>
+		// What the conversion could not turn into the declared type is refused here,
+		// not left to fail later as a ClassCastException when the collection is used.
+		// A supertype (Number, Comparable, Serializable, Temporal...) accepts it.
+<span class="fc bfc" id="L619" title="All 4 branches covered.">		if (converted != null &amp;&amp; !MethodType.methodType(declared).wrap().returnType().isInstance(converted)) {</span>
+			// A native wrapper made for the value is not handed on, so it is released.
+<span class="pc bpc" id="L621" title="1 of 2 branches missed.">			if (converted instanceof Native) {</span>
+<span class="nc" id="L622">				((Native) converted).close();</span>
+			}
+<span class="fc" id="L624">			throw new SurrealException(&quot;Cannot read the &quot; + kindOf(value) + &quot; value &quot; + abbreviate(value.toString())</span>
+<span class="fc" id="L625">					+ &quot; as &quot; + declared.getName());</span>
+		}
+<span class="fc" id="L627">		return converted;</span>
 	}
 
 	// Builds a set the declared type accepts: LinkedHashSet for Set/HashSet,
@@ -268,17 +634,17 @@ class ValueClassConverter&lt;T&gt; {
 	private static Set&lt;java.lang.Object&gt; newSet(final Class&lt;?&gt; type, final List&lt;java.lang.Object&gt; elements)
 			throws ReflectiveOperationException {
 		final Set&lt;java.lang.Object&gt; set;
-<span class="fc bfc" id="L271" title="All 2 branches covered.">		if (type.isAssignableFrom(LinkedHashSet.class)) {</span>
-<span class="fc" id="L272">			set = new LinkedHashSet&lt;&gt;();</span>
-<span class="pc bpc" id="L273" title="1 of 2 branches missed.">		} else if (type.isAssignableFrom(TreeSet.class)) {</span>
-<span class="fc" id="L274">			set = new TreeSet&lt;&gt;();</span>
-<span class="nc bnc" id="L275" title="All 4 branches missed.">		} else if (!type.isInterface() &amp;&amp; !Modifier.isAbstract(type.getModifiers())) {</span>
-<span class="nc" id="L276">			set = (Set&lt;java.lang.Object&gt;) type.getDeclaredConstructor().newInstance();</span>
+<span class="fc bfc" id="L637" title="All 2 branches covered.">		if (type.isAssignableFrom(LinkedHashSet.class)) {</span>
+<span class="fc" id="L638">			set = new LinkedHashSet&lt;&gt;();</span>
+<span class="pc bpc" id="L639" title="1 of 2 branches missed.">		} else if (type.isAssignableFrom(TreeSet.class)) {</span>
+<span class="fc" id="L640">			set = new TreeSet&lt;&gt;();</span>
+<span class="nc bnc" id="L641" title="All 4 branches missed.">		} else if (!type.isInterface() &amp;&amp; !Modifier.isAbstract(type.getModifiers())) {</span>
+<span class="nc" id="L642">			set = (Set&lt;java.lang.Object&gt;) type.getDeclaredConstructor().newInstance();</span>
 		} else {
-<span class="nc" id="L278">			throw new SurrealException(&quot;Unsupported set type: &quot; + type.getName());</span>
+<span class="nc" id="L644">			throw new SurrealException(&quot;Unsupported set type: &quot; + type.getName());</span>
 		}
-<span class="fc" id="L280">		set.addAll(elements);</span>
-<span class="fc" id="L281">		return set;</span>
+<span class="fc" id="L646">		set.addAll(elements);</span>
+<span class="fc" id="L647">		return set;</span>
 	}
 
 	// The helpers below close every native wrapper they create once its data has
@@ -290,130 +656,189 @@ class ValueClassConverter&lt;T&gt; {
 	// Converts the elements of an array or set value.
 	private static List&lt;java.lang.Object&gt; convertArray(final Value value, final Class&lt;?&gt; elementType,
 			final Type elementGenericType) throws ReflectiveOperationException {
-<span class="fc" id="L293">		final List&lt;java.lang.Object&gt; list = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L294" title="All 2 branches covered.">		try (final Array array = value.isSet() ? value.getSet() : value.getArray();</span>
-<span class="fc" id="L295">				final ValueIterator elements = elements(array)) {</span>
-<span class="fc bfc" id="L296" title="All 2 branches covered.">			while (elements.hasNext()) {</span>
-<span class="fc" id="L297">				try (final Value element = elements.next()) {</span>
-<span class="fc" id="L298">					list.add(convertArrayElement(element, elementType, elementGenericType));</span>
+<span class="fc" id="L659">		final List&lt;java.lang.Object&gt; list = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L660" title="All 2 branches covered.">		try (final Array array = value.isSet() ? value.getSet() : value.getArray();</span>
+<span class="fc" id="L661">				final ValueIterator elements = elements(array)) {</span>
+<span class="fc bfc" id="L662" title="All 2 branches covered.">			while (elements.hasNext()) {</span>
+<span class="fc" id="L663">				try (final Value element = elements.next()) {</span>
+<span class="fc" id="L664">					list.add(convertArrayElement(element, elementType, elementGenericType));</span>
 				}
 			}
 		}
-<span class="fc" id="L302">		return list;</span>
+<span class="fc" id="L668">		return list;</span>
 	}
 
 	private static &lt;T&gt; T convertObject(final Class&lt;T&gt; clazz, final Value value) throws ReflectiveOperationException {
-<span class="fc" id="L306">		try (final Object object = value.getObject()) {</span>
-<span class="fc" id="L307">			return convert(clazz, object);</span>
+<span class="fc" id="L672">		try (final Object object = value.getObject()) {</span>
+<span class="fc" id="L673">			return convert(clazz, object);</span>
 		}
 	}
 
 	private static ValueIterator elements(final Array array) {
-<span class="fc" id="L312">		return (ValueIterator) array.iterator();</span>
+<span class="fc" id="L678">		return (ValueIterator) array.iterator();</span>
 	}
 
 	private static EntryIterator entries(final Object object) {
-<span class="fc" id="L316">		return (EntryIterator) object.iterator();</span>
+<span class="fc" id="L682">		return (EntryIterator) object.iterator();</span>
 	}
 
 	private static Type firstTypeArgument(final Type genericType) {
-<span class="fc bfc" id="L320" title="All 2 branches covered.">		if (genericType instanceof ParameterizedType) {</span>
-<span class="fc" id="L321">			final Type[] args = ((ParameterizedType) genericType).getActualTypeArguments();</span>
-<span class="pc bpc" id="L322" title="1 of 2 branches missed.">			if (args.length &gt; 0) {</span>
-<span class="fc" id="L323">				return args[0];</span>
+<span class="pc bpc" id="L686" title="1 of 2 branches missed.">		if (genericType instanceof ParameterizedType) {</span>
+<span class="fc" id="L687">			final Type[] args = ((ParameterizedType) genericType).getActualTypeArguments();</span>
+<span class="pc bpc" id="L688" title="1 of 2 branches missed.">			if (args.length &gt; 0) {</span>
+<span class="fc" id="L689">				return args[0];</span>
 			}
 		}
-<span class="fc" id="L326">		return null;</span>
+<span class="nc" id="L692">		return null;</span>
 	}
 
 	private static Class&lt;?&gt; firstTypeArgumentRaw(final Type genericType) {
-<span class="fc" id="L330">		return rawType(firstTypeArgument(genericType));</span>
+<span class="fc" id="L696">		return rawType(firstTypeArgument(genericType));</span>
+	}
+
+	private static Type secondTypeArgument(final Type genericType) {
+<span class="pc bpc" id="L700" title="1 of 2 branches missed.">		if (genericType instanceof ParameterizedType) {</span>
+<span class="fc" id="L701">			final Type[] args = ((ParameterizedType) genericType).getActualTypeArguments();</span>
+<span class="pc bpc" id="L702" title="1 of 2 branches missed.">			if (args.length &gt; 1) {</span>
+<span class="fc" id="L703">				return args[1];</span>
+			}
+		}
+<span class="nc" id="L706">		return null;</span>
 	}
 
 	private static Class&lt;?&gt; secondTypeArgumentRaw(final Type genericType) {
-<span class="pc bpc" id="L334" title="1 of 2 branches missed.">		if (genericType instanceof ParameterizedType) {</span>
-<span class="fc" id="L335">			final Type[] args = ((ParameterizedType) genericType).getActualTypeArguments();</span>
-<span class="pc bpc" id="L336" title="1 of 2 branches missed.">			if (args.length &gt; 1) {</span>
-<span class="fc" id="L337">				return rawType(args[1]);</span>
+<span class="pc bpc" id="L710" title="1 of 2 branches missed.">		if (genericType instanceof ParameterizedType) {</span>
+<span class="fc" id="L711">			final Type[] args = ((ParameterizedType) genericType).getActualTypeArguments();</span>
+<span class="pc bpc" id="L712" title="1 of 2 branches missed.">			if (args.length &gt; 1) {</span>
+<span class="fc" id="L713">				return rawType(args[1]);</span>
 			}
 		}
-<span class="nc" id="L340">		return null;</span>
+<span class="nc" id="L716">		return null;</span>
 	}
 
 	private static Class&lt;?&gt; rawType(final Type type) {
-<span class="fc bfc" id="L344" title="All 2 branches covered.">		if (type instanceof Class) {</span>
-<span class="fc" id="L345">			return (Class&lt;?&gt;) type;</span>
+<span class="fc bfc" id="L720" title="All 2 branches covered.">		if (type instanceof Class) {</span>
+<span class="fc" id="L721">			return (Class&lt;?&gt;) type;</span>
 		}
-<span class="fc bfc" id="L347" title="All 2 branches covered.">		if (type instanceof ParameterizedType) {</span>
-<span class="fc" id="L348">			final Type raw = ((ParameterizedType) type).getRawType();</span>
-<span class="pc bpc" id="L349" title="1 of 2 branches missed.">			if (raw instanceof Class) {</span>
-<span class="fc" id="L350">				return (Class&lt;?&gt;) raw;</span>
+<span class="pc bpc" id="L723" title="1 of 2 branches missed.">		if (type instanceof ParameterizedType) {</span>
+<span class="fc" id="L724">			final Type raw = ((ParameterizedType) type).getRawType();</span>
+<span class="pc bpc" id="L725" title="1 of 2 branches missed.">			if (raw instanceof Class) {</span>
+<span class="fc" id="L726">				return (Class&lt;?&gt;) raw;</span>
 			}
 		}
-<span class="fc" id="L353">		return null;</span>
+<span class="nc" id="L729">		return null;</span>
+	}
+
+	// The kind of a value, for an error message.
+	private static String kindOf(final Value value) {
+<span class="pc bpc" id="L734" title="1 of 2 branches missed.">		if (value.isNull())</span>
+<span class="nc" id="L735">			return &quot;null&quot;;</span>
+<span class="fc bfc" id="L736" title="All 2 branches covered.">		if (value.isBoolean())</span>
+<span class="fc" id="L737">			return &quot;boolean&quot;;</span>
+<span class="pc bpc" id="L738" title="1 of 4 branches missed.">		if (value.isLong() || value.isBigInteger())</span>
+<span class="fc" id="L739">			return &quot;integer&quot;;</span>
+<span class="fc bfc" id="L740" title="All 2 branches covered.">		if (value.isDouble())</span>
+<span class="fc" id="L741">			return &quot;float&quot;;</span>
+<span class="pc bpc" id="L742" title="1 of 2 branches missed.">		if (value.isBigDecimal())</span>
+<span class="nc" id="L743">			return &quot;decimal&quot;;</span>
+<span class="pc bpc" id="L744" title="1 of 2 branches missed.">		if (value.isString())</span>
+<span class="fc" id="L745">			return &quot;string&quot;;</span>
+<span class="nc bnc" id="L746" title="All 2 branches missed.">		if (value.isRecordId())</span>
+<span class="nc" id="L747">			return &quot;record id&quot;;</span>
+<span class="nc bnc" id="L748" title="All 2 branches missed.">		if (value.isGeometry())</span>
+<span class="nc" id="L749">			return &quot;geometry&quot;;</span>
+<span class="nc bnc" id="L750" title="All 2 branches missed.">		if (value.isBytes())</span>
+<span class="nc" id="L751">			return &quot;bytes&quot;;</span>
+<span class="nc bnc" id="L752" title="All 2 branches missed.">		if (value.isUuid())</span>
+<span class="nc" id="L753">			return &quot;uuid&quot;;</span>
+<span class="nc bnc" id="L754" title="All 2 branches missed.">		if (value.isDuration())</span>
+<span class="nc" id="L755">			return &quot;duration&quot;;</span>
+<span class="nc bnc" id="L756" title="All 2 branches missed.">		if (value.isDateTime())</span>
+<span class="nc" id="L757">			return &quot;datetime&quot;;</span>
+<span class="nc bnc" id="L758" title="All 2 branches missed.">		if (value.isDate())</span>
+<span class="nc" id="L759">			return &quot;date&quot;;</span>
+<span class="nc bnc" id="L760" title="All 2 branches missed.">		if (value.isTime())</span>
+<span class="nc" id="L761">			return &quot;time&quot;;</span>
+<span class="nc bnc" id="L762" title="All 2 branches missed.">		if (value.isTimestamp())</span>
+<span class="nc" id="L763">			return &quot;timestamp&quot;;</span>
+<span class="nc bnc" id="L764" title="All 2 branches missed.">		if (value.isInterval())</span>
+<span class="nc" id="L765">			return &quot;interval&quot;;</span>
+<span class="nc bnc" id="L766" title="All 2 branches missed.">		if (value.isArray())</span>
+<span class="nc" id="L767">			return &quot;array&quot;;</span>
+<span class="nc bnc" id="L768" title="All 2 branches missed.">		if (value.isSet())</span>
+<span class="nc" id="L769">			return &quot;set&quot;;</span>
+<span class="nc bnc" id="L770" title="All 2 branches missed.">		if (value.isObject())</span>
+<span class="nc" id="L771">			return &quot;object&quot;;</span>
+<span class="nc" id="L772">		return &quot;unknown&quot;;</span>
 	}
 
 	private static &lt;T&gt; T convert(Class&lt;T&gt; clazz, Object source) throws ReflectiveOperationException {
-<span class="pc bpc" id="L357" title="1 of 2 branches missed.">		if (isRecord(clazz)) {</span>
-<span class="nc" id="L358">			return convertRecord(clazz, source);</span>
+<span class="pc bpc" id="L776" title="1 of 2 branches missed.">		if (isRecord(clazz)) {</span>
+<span class="nc" id="L777">			return convertRecord(clazz, source);</span>
 		}
-<span class="fc" id="L360">		final T target = clazz.getConstructor().newInstance();</span>
-<span class="fc" id="L361">		initOptionalFields(clazz, target);</span>
-<span class="fc" id="L362">		final Map&lt;String, Field&gt; fields = SurrealFieldNames.inheritedFieldsBySurrealName(clazz);</span>
-<span class="fc" id="L363">		try (final EntryIterator entries = entries(source)) {</span>
-<span class="fc bfc" id="L364" title="All 2 branches covered.">			while (entries.hasNext()) {</span>
-<span class="fc" id="L365">				try (final Entry entry = entries.next()) {</span>
-<span class="fc" id="L366">					final Field field = fields.get(entry.getKey());</span>
-<span class="fc bfc" id="L367" title="All 2 branches covered.">					if (field == null) {</span>
+<span class="fc" id="L779">		final T target = clazz.getConstructor().newInstance();</span>
+<span class="fc" id="L780">		initOptionalFields(clazz, target);</span>
+<span class="fc" id="L781">		final Map&lt;String, Field&gt; fields = SurrealFieldNames.inheritedFieldsBySurrealName(clazz);</span>
+<span class="fc" id="L782">		try (final EntryIterator entries = entries(source)) {</span>
+<span class="fc bfc" id="L783" title="All 2 branches covered.">			while (entries.hasNext()) {</span>
+<span class="fc" id="L784">				try (final Entry entry = entries.next()) {</span>
+<span class="fc" id="L785">					final Field field = fields.get(entry.getKey());</span>
+<span class="fc bfc" id="L786" title="All 2 branches covered.">					if (field == null) {</span>
 						// Safe to ignore: source has a key with no matching field.
 						continue;
 					}
-<span class="fc" id="L371">					final Value value = entry.getValue();</span>
-<span class="fc" id="L372">					java.lang.Object converted = null;</span>
+<span class="fc" id="L790">					final Value value = entry.getValue();</span>
+<span class="fc" id="L791">					java.lang.Object converted = null;</span>
 					try {
-<span class="fc" id="L374">						converted = convertValueToType(value, field.getType(), field.getGenericType());</span>
+<span class="fc" id="L793">						converted = convertValueToType(value, field.getType(), field.getGenericType());</span>
+<span class="pc bpc" id="L794" title="3 of 4 branches missed.">						if (converted == null &amp;&amp; field.getType().isPrimitive()) {</span>
+							// Leave primitive fields at their default value; setting null would throw.
+							continue;
+						}
+						try {
+<span class="fc" id="L799">							field.set(target, converted);</span>
+<span class="fc" id="L800">						} catch (IllegalArgumentException e) {</span>
+<span class="fc" id="L801">							throw new SurrealException(&quot;Cannot set the field '&quot; + field.getName() + &quot;' of type &quot;</span>
+<span class="fc" id="L802">									+ field.getGenericType().getTypeName() + &quot; from a &quot; + kindOf(value) + &quot; value (&quot;</span>
+<span class="pc bpc" id="L803" title="1 of 2 branches missed.">									+ (converted == null ? &quot;null&quot; : converted.getClass().getName()) + &quot;)&quot;, e);</span>
+<span class="fc" id="L804">						}</span>
 					} finally {
 						// A Value field keeps the value itself.
-<span class="fc bfc" id="L377" title="All 2 branches covered.">						if (converted != value) {</span>
-<span class="fc" id="L378">							value.close();</span>
+<span class="fc bfc" id="L807" title="All 2 branches covered.">						if (converted != value) {</span>
+<span class="fc" id="L808">							value.close();</span>
 						}
 					}
-<span class="pc bpc" id="L381" title="3 of 4 branches missed.">					if (converted == null &amp;&amp; field.getType().isPrimitive()) {</span>
-						// Leave primitive fields at their default value; setting null would throw.
-						continue;
-					}
-<span class="fc" id="L385">					field.set(target, converted);</span>
-<span class="pc bpc" id="L386" title="3 of 4 branches missed.">				}</span>
+<span class="pc bpc" id="L811" title="3 of 4 branches missed.">				}</span>
 			}
 		}
-<span class="fc" id="L389">		return target;</span>
+<span class="fc" id="L814">		return target;</span>
 	}
 
 	// Record component metadata is immutable at runtime; resolve names, types,
 	// and the canonical constructor once per record class. See the matching
 	// ClassValue note in SurrealFieldNames for the failure semantics.
-<span class="fc" id="L395">	private static final ClassValue&lt;RecordMeta&gt; RECORD_META = new ClassValue&lt;RecordMeta&gt;() {</span>
+<span class="fc" id="L820">	private static final ClassValue&lt;RecordMeta&gt; RECORD_META = new ClassValue&lt;RecordMeta&gt;() {</span>
 		@Override
 		protected RecordMeta computeValue(final Class&lt;?&gt; clazz) {
 			try {
-<span class="nc" id="L399">				final java.lang.Object[] componentsArray = (java.lang.Object[]) GET_RECORD_COMPONENTS.invoke(clazz);</span>
-<span class="nc" id="L400">				final int count = componentsArray.length;</span>
-<span class="nc" id="L401">				final String[] names = new String[count];</span>
-<span class="nc" id="L402">				final Class&lt;?&gt;[] types = new Class&lt;?&gt;[count];</span>
-<span class="nc" id="L403">				final Type[] genericTypes = new Type[count];</span>
-<span class="nc bnc" id="L404" title="All 2 branches missed.">				for (int i = 0; i &lt; count; i++) {</span>
-<span class="nc" id="L405">					final java.lang.Object rc = componentsArray[i];</span>
-<span class="nc" id="L406">					final String componentName = (String) RC_GET_NAME.invoke(rc);</span>
-<span class="nc" id="L407">					names[i] = recordComponentSurrealName(clazz, componentName);</span>
-<span class="nc" id="L408">					types[i] = (Class&lt;?&gt;) RC_GET_TYPE.invoke(rc);</span>
-<span class="nc" id="L409">					genericTypes[i] = (Type) RC_GET_GENERIC_TYPE.invoke(rc);</span>
+<span class="nc" id="L824">				final java.lang.Object[] componentsArray = (java.lang.Object[]) GET_RECORD_COMPONENTS.invoke(clazz);</span>
+<span class="nc" id="L825">				final int count = componentsArray.length;</span>
+<span class="nc" id="L826">				final String[] names = new String[count];</span>
+<span class="nc" id="L827">				final Class&lt;?&gt;[] types = new Class&lt;?&gt;[count];</span>
+<span class="nc" id="L828">				final Type[] genericTypes = new Type[count];</span>
+<span class="nc bnc" id="L829" title="All 2 branches missed.">				for (int i = 0; i &lt; count; i++) {</span>
+<span class="nc" id="L830">					final java.lang.Object rc = componentsArray[i];</span>
+<span class="nc" id="L831">					final String componentName = (String) RC_GET_NAME.invoke(rc);</span>
+<span class="nc" id="L832">					names[i] = recordComponentSurrealName(clazz, componentName);</span>
+<span class="nc" id="L833">					types[i] = (Class&lt;?&gt;) RC_GET_TYPE.invoke(rc);</span>
+<span class="nc" id="L834">					genericTypes[i] = (Type) RC_GET_GENERIC_TYPE.invoke(rc);</span>
 				}
-<span class="nc" id="L411">				ensureUniqueRecordComponentNames(clazz, names);</span>
-<span class="nc" id="L412">				final Constructor&lt;?&gt; constructor = clazz.getDeclaredConstructor(types);</span>
-<span class="nc" id="L413">				constructor.setAccessible(true);</span>
-<span class="nc" id="L414">				return new RecordMeta(names, types, genericTypes, constructor);</span>
-<span class="nc" id="L415">			} catch (ReflectiveOperationException e) {</span>
-<span class="nc" id="L416">				throw new SurrealException(&quot;Failed to read record metadata for &quot; + clazz.getName(), e);</span>
+<span class="nc" id="L836">				ensureUniqueRecordComponentNames(clazz, names);</span>
+<span class="nc" id="L837">				final Constructor&lt;?&gt; constructor = clazz.getDeclaredConstructor(types);</span>
+<span class="nc" id="L838">				constructor.setAccessible(true);</span>
+<span class="nc" id="L839">				return new RecordMeta(names, types, genericTypes, constructor);</span>
+<span class="nc" id="L840">			} catch (ReflectiveOperationException e) {</span>
+<span class="nc" id="L841">				throw new SurrealException(&quot;Failed to read record metadata for &quot; + clazz.getName(), e);</span>
 			}
 		}
 	};
@@ -424,145 +849,163 @@ class ValueClassConverter&lt;T&gt; {
 		final Type[] genericTypes;
 		final Constructor&lt;?&gt; constructor;
 
-<span class="nc" id="L427">		RecordMeta(String[] names, Class&lt;?&gt;[] types, Type[] genericTypes, Constructor&lt;?&gt; constructor) {</span>
-<span class="nc" id="L428">			this.names = names;</span>
-<span class="nc" id="L429">			this.types = types;</span>
-<span class="nc" id="L430">			this.genericTypes = genericTypes;</span>
-<span class="nc" id="L431">			this.constructor = constructor;</span>
-<span class="nc" id="L432">		}</span>
+<span class="nc" id="L852">		RecordMeta(String[] names, Class&lt;?&gt;[] types, Type[] genericTypes, Constructor&lt;?&gt; constructor) {</span>
+<span class="nc" id="L853">			this.names = names;</span>
+<span class="nc" id="L854">			this.types = types;</span>
+<span class="nc" id="L855">			this.genericTypes = genericTypes;</span>
+<span class="nc" id="L856">			this.constructor = constructor;</span>
+<span class="nc" id="L857">		}</span>
 	}
 
 	private static &lt;T&gt; T convertRecord(final Class&lt;T&gt; clazz, final Object source) throws ReflectiveOperationException {
-<span class="nc bnc" id="L436" title="All 2 branches missed.">		if (GET_RECORD_COMPONENTS == null) {</span>
+<span class="nc bnc" id="L861" title="All 2 branches missed.">		if (GET_RECORD_COMPONENTS == null) {</span>
 			// Should be unreachable: isRecord() returned true, so the JVM exposes
 			// RecordComponent.
-<span class="nc" id="L439">			throw new SurrealException(&quot;Record reflection APIs unavailable for &quot; + clazz.getName());</span>
+<span class="nc" id="L864">			throw new SurrealException(&quot;Record reflection APIs unavailable for &quot; + clazz.getName());</span>
 		}
-<span class="nc" id="L441">		final RecordMeta meta = RECORD_META.get(clazz);</span>
-<span class="nc" id="L442">		final int count = meta.names.length;</span>
+<span class="nc" id="L866">		final RecordMeta meta = RECORD_META.get(clazz);</span>
+<span class="nc" id="L867">		final int count = meta.names.length;</span>
 
 		// Build a lookup of incoming entries keyed by name.
-<span class="nc" id="L445">		final Map&lt;String, Value&gt; entries = new HashMap&lt;&gt;();</span>
-<span class="nc" id="L446">		final java.lang.Object[] args = new java.lang.Object[count];</span>
+<span class="nc" id="L870">		final Map&lt;String, Value&gt; entries = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L871">		final java.lang.Object[] args = new java.lang.Object[count];</span>
 		try {
-<span class="nc" id="L448">			try (final EntryIterator iterator = entries(source)) {</span>
-<span class="nc bnc" id="L449" title="All 2 branches missed.">				while (iterator.hasNext()) {</span>
-<span class="nc" id="L450">					try (final Entry entry = iterator.next()) {</span>
-<span class="nc" id="L451">						final Value previous = entries.put(entry.getKey(), entry.getValue());</span>
-<span class="nc bnc" id="L452" title="All 2 branches missed.">						if (previous != null) {</span>
-<span class="nc" id="L453">							previous.close();</span>
+<span class="nc" id="L873">			try (final EntryIterator iterator = entries(source)) {</span>
+<span class="nc bnc" id="L874" title="All 2 branches missed.">				while (iterator.hasNext()) {</span>
+<span class="nc" id="L875">					try (final Entry entry = iterator.next()) {</span>
+<span class="nc" id="L876">						final Value previous = entries.put(entry.getKey(), entry.getValue());</span>
+<span class="nc bnc" id="L877" title="All 2 branches missed.">						if (previous != null) {</span>
+<span class="nc" id="L878">							previous.close();</span>
 						}
 					}
 				}
 			}
 
-<span class="nc bnc" id="L459" title="All 2 branches missed.">			for (int i = 0; i &lt; count; i++) {</span>
-<span class="nc" id="L460">				final Value value = entries.get(meta.names[i]);</span>
-<span class="nc" id="L461">				final Class&lt;?&gt; type = meta.types[i];</span>
-<span class="nc bnc" id="L462" title="All 2 branches missed.">				if (value == null) {</span>
-<span class="nc" id="L463">					args[i] = defaultForRecordComponent(type);</span>
-<span class="nc" id="L464">					continue;</span>
+<span class="nc bnc" id="L884" title="All 2 branches missed.">			for (int i = 0; i &lt; count; i++) {</span>
+<span class="nc" id="L885">				final Value value = entries.get(meta.names[i]);</span>
+<span class="nc" id="L886">				final Class&lt;?&gt; type = meta.types[i];</span>
+<span class="nc bnc" id="L887" title="All 2 branches missed.">				if (value == null) {</span>
+<span class="nc" id="L888">					args[i] = defaultForRecordComponent(type);</span>
+<span class="nc" id="L889">					continue;</span>
 				}
-<span class="nc" id="L466">				final java.lang.Object converted = convertValueToType(value, type, meta.genericTypes[i]);</span>
-<span class="nc bnc" id="L467" title="All 2 branches missed.">				if (converted == null) {</span>
-<span class="nc" id="L468">					args[i] = defaultForRecordComponent(type);</span>
+<span class="nc" id="L891">				final java.lang.Object converted = convertValueToType(value, type, meta.genericTypes[i]);</span>
+<span class="nc bnc" id="L892" title="All 2 branches missed.">				if (converted == null) {</span>
+<span class="nc" id="L893">					args[i] = defaultForRecordComponent(type);</span>
 				} else {
-<span class="nc" id="L470">					args[i] = converted;</span>
+<span class="nc" id="L895">					args[i] = converted;</span>
 				}
 			}
 
 			@SuppressWarnings(&quot;unchecked&quot;)
-<span class="nc" id="L475">			final T instance = (T) meta.constructor.newInstance(args);</span>
-<span class="nc" id="L476">			return instance;</span>
+			final T instance;
+			try {
+<span class="nc" id="L902">				instance = (T) meta.constructor.newInstance(args);</span>
+<span class="nc" id="L903">			} catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L904">				throw new SurrealException(</span>
+<span class="nc" id="L905">						&quot;Cannot build the record &quot; + clazz.getName() + &quot;: &quot; + describeMismatch(meta, args), e);</span>
+<span class="nc" id="L906">			}</span>
+<span class="nc" id="L907">			return instance;</span>
 		} finally {
 			// Close every entry value, except one passed as-is to a Value component.
-<span class="nc bnc" id="L479" title="All 2 branches missed.">			for (final Value value : entries.values()) {</span>
-<span class="nc bnc" id="L480" title="All 2 branches missed.">				if (!containsSame(args, value)) {</span>
-<span class="nc" id="L481">					value.close();</span>
+<span class="nc bnc" id="L910" title="All 2 branches missed.">			for (final Value value : entries.values()) {</span>
+<span class="nc bnc" id="L911" title="All 2 branches missed.">				if (!containsSame(args, value)) {</span>
+<span class="nc" id="L912">					value.close();</span>
 				}
-<span class="nc" id="L483">			}</span>
+<span class="nc" id="L914">			}</span>
 		}
 	}
 
-	private static boolean containsSame(final java.lang.Object[] array, final java.lang.Object element) {
-<span class="nc bnc" id="L488" title="All 2 branches missed.">		for (final java.lang.Object e : array) {</span>
-<span class="nc bnc" id="L489" title="All 2 branches missed.">			if (e == element) {</span>
-<span class="nc" id="L490">				return true;</span>
+	// Names the first record component that received a value of the wrong type.
+	private static String describeMismatch(final RecordMeta meta, final java.lang.Object[] args) {
+<span class="nc bnc" id="L920" title="All 2 branches missed.">		for (int i = 0; i &lt; args.length; i++) {</span>
+<span class="nc" id="L921">			final Class&lt;?&gt; expected = MethodType.methodType(meta.types[i]).wrap().returnType();</span>
+<span class="nc bnc" id="L922" title="All 4 branches missed.">			if (args[i] != null &amp;&amp; !expected.isInstance(args[i])) {</span>
+<span class="nc" id="L923">				return &quot;the component '&quot; + meta.names[i] + &quot;' of type &quot; + meta.genericTypes[i].getTypeName()</span>
+<span class="nc" id="L924">						+ &quot; cannot take a &quot; + args[i].getClass().getName();</span>
 			}
 		}
-<span class="nc" id="L493">		return false;</span>
+<span class="nc" id="L927">		return &quot;a component value does not match its declared type&quot;;</span>
+	}
+
+	private static boolean containsSame(final java.lang.Object[] array, final java.lang.Object element) {
+<span class="nc bnc" id="L931" title="All 2 branches missed.">		for (final java.lang.Object e : array) {</span>
+<span class="nc bnc" id="L932" title="All 2 branches missed.">			if (e == element) {</span>
+<span class="nc" id="L933">				return true;</span>
+			}
+		}
+<span class="nc" id="L936">		return false;</span>
 	}
 
 	private static String recordComponentSurrealName(final Class&lt;?&gt; clazz, final String componentName)
 			throws NoSuchFieldException {
-<span class="nc" id="L498">		return SurrealFieldNames.nameFor(clazz.getDeclaredField(componentName));</span>
+<span class="nc" id="L941">		return SurrealFieldNames.nameFor(clazz.getDeclaredField(componentName));</span>
 	}
 
 	private static void ensureUniqueRecordComponentNames(final Class&lt;?&gt; clazz, final String[] names) {
-<span class="nc" id="L502">		final Map&lt;String, Boolean&gt; seen = new HashMap&lt;&gt;();</span>
-<span class="nc bnc" id="L503" title="All 2 branches missed.">		for (final String name : names) {</span>
-<span class="nc bnc" id="L504" title="All 2 branches missed.">			if (seen.put(name, Boolean.TRUE) != null) {</span>
-<span class="nc" id="L505">				throw new SurrealException(</span>
-<span class="nc" id="L506">						&quot;Duplicate SurrealDB field name '&quot; + name + &quot;' on record &quot; + clazz.getName());</span>
+<span class="nc" id="L945">		final Map&lt;String, Boolean&gt; seen = new HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L946" title="All 2 branches missed.">		for (final String name : names) {</span>
+<span class="nc bnc" id="L947" title="All 2 branches missed.">			if (seen.put(name, Boolean.TRUE) != null) {</span>
+<span class="nc" id="L948">				throw new SurrealException(</span>
+<span class="nc" id="L949">						&quot;Duplicate SurrealDB field name '&quot; + name + &quot;' on record &quot; + clazz.getName());</span>
 			}
 		}
-<span class="nc" id="L509">	}</span>
+<span class="nc" id="L952">	}</span>
 
 	private static java.lang.Object defaultForRecordComponent(final Class&lt;?&gt; type) {
-<span class="nc bnc" id="L512" title="All 2 branches missed.">		if (Optional.class.equals(type)) {</span>
-<span class="nc" id="L513">			return Optional.empty();</span>
+<span class="nc bnc" id="L955" title="All 2 branches missed.">		if (Optional.class.equals(type)) {</span>
+<span class="nc" id="L956">			return Optional.empty();</span>
 		}
-<span class="nc bnc" id="L515" title="All 2 branches missed.">		if (type.isPrimitive()) {</span>
-<span class="nc bnc" id="L516" title="All 2 branches missed.">			if (type == Boolean.TYPE)</span>
-<span class="nc" id="L517">				return Boolean.FALSE;</span>
-<span class="nc bnc" id="L518" title="All 2 branches missed.">			if (type == Byte.TYPE)</span>
-<span class="nc" id="L519">				return (byte) 0;</span>
-<span class="nc bnc" id="L520" title="All 2 branches missed.">			if (type == Short.TYPE)</span>
-<span class="nc" id="L521">				return (short) 0;</span>
-<span class="nc bnc" id="L522" title="All 2 branches missed.">			if (type == Integer.TYPE)</span>
-<span class="nc" id="L523">				return 0;</span>
-<span class="nc bnc" id="L524" title="All 2 branches missed.">			if (type == Long.TYPE)</span>
-<span class="nc" id="L525">				return 0L;</span>
-<span class="nc bnc" id="L526" title="All 2 branches missed.">			if (type == Float.TYPE)</span>
-<span class="nc" id="L527">				return 0f;</span>
-<span class="nc bnc" id="L528" title="All 2 branches missed.">			if (type == Double.TYPE)</span>
-<span class="nc" id="L529">				return 0d;</span>
-<span class="nc bnc" id="L530" title="All 2 branches missed.">			if (type == Character.TYPE)</span>
-<span class="nc" id="L531">				return (char) 0;</span>
+<span class="nc bnc" id="L958" title="All 2 branches missed.">		if (type.isPrimitive()) {</span>
+<span class="nc bnc" id="L959" title="All 2 branches missed.">			if (type == Boolean.TYPE)</span>
+<span class="nc" id="L960">				return Boolean.FALSE;</span>
+<span class="nc bnc" id="L961" title="All 2 branches missed.">			if (type == Byte.TYPE)</span>
+<span class="nc" id="L962">				return (byte) 0;</span>
+<span class="nc bnc" id="L963" title="All 2 branches missed.">			if (type == Short.TYPE)</span>
+<span class="nc" id="L964">				return (short) 0;</span>
+<span class="nc bnc" id="L965" title="All 2 branches missed.">			if (type == Integer.TYPE)</span>
+<span class="nc" id="L966">				return 0;</span>
+<span class="nc bnc" id="L967" title="All 2 branches missed.">			if (type == Long.TYPE)</span>
+<span class="nc" id="L968">				return 0L;</span>
+<span class="nc bnc" id="L969" title="All 2 branches missed.">			if (type == Float.TYPE)</span>
+<span class="nc" id="L970">				return 0f;</span>
+<span class="nc bnc" id="L971" title="All 2 branches missed.">			if (type == Double.TYPE)</span>
+<span class="nc" id="L972">				return 0d;</span>
+<span class="nc bnc" id="L973" title="All 2 branches missed.">			if (type == Character.TYPE)</span>
+<span class="nc" id="L974">				return (char) 0;</span>
 		}
-<span class="nc" id="L533">		return null;</span>
+<span class="nc" id="L976">		return null;</span>
 	}
 
 	private static &lt;T&gt; void initOptionalFields(Class&lt;?&gt; clazz, T target) throws IllegalAccessException {
-<span class="fc" id="L537">		Class&lt;?&gt; c = clazz;</span>
-<span class="pc bpc" id="L538" title="1 of 4 branches missed.">		while (c != null &amp;&amp; c != java.lang.Object.class) {</span>
-<span class="fc bfc" id="L539" title="All 2 branches covered.">			for (final Field field : c.getDeclaredFields()) {</span>
-<span class="fc" id="L540">				int mods = field.getModifiers();</span>
-<span class="fc bfc" id="L541" title="All 4 branches covered.">				if (Modifier.isStatic(mods) || Modifier.isTransient(mods)) {</span>
-<span class="fc" id="L542">					continue;</span>
+<span class="fc" id="L980">		Class&lt;?&gt; c = clazz;</span>
+<span class="pc bpc" id="L981" title="1 of 4 branches missed.">		while (c != null &amp;&amp; c != java.lang.Object.class) {</span>
+<span class="fc bfc" id="L982" title="All 2 branches covered.">			for (final Field field : c.getDeclaredFields()) {</span>
+<span class="fc" id="L983">				int mods = field.getModifiers();</span>
+<span class="fc bfc" id="L984" title="All 4 branches covered.">				if (Modifier.isStatic(mods) || Modifier.isTransient(mods)) {</span>
+<span class="fc" id="L985">					continue;</span>
 				}
-<span class="fc bfc" id="L544" title="All 2 branches covered.">				if (Optional.class.equals(field.getType())) {</span>
-<span class="fc" id="L545">					field.setAccessible(true);</span>
-<span class="pc bpc" id="L546" title="1 of 2 branches missed.">					if (field.get(target) == null) {</span>
-<span class="fc" id="L547">						field.set(target, Optional.empty());</span>
+<span class="fc bfc" id="L987" title="All 2 branches covered.">				if (Optional.class.equals(field.getType())) {</span>
+<span class="fc" id="L988">					field.setAccessible(true);</span>
+<span class="pc bpc" id="L989" title="1 of 2 branches missed.">					if (field.get(target) == null) {</span>
+<span class="fc" id="L990">						field.set(target, Optional.empty());</span>
 					}
 				}
 			}
-<span class="fc" id="L551">			c = c.getSuperclass();</span>
+<span class="fc" id="L994">			c = c.getSuperclass();</span>
 		}
-<span class="fc" id="L553">	}</span>
+<span class="fc" id="L996">	}</span>
 
 	final T convert(final Value value) {
 		try {
-<span class="pc bpc" id="L557" title="1 of 4 branches missed.">			if (value.isNone() || value.isNull())</span>
-<span class="fc" id="L558">				return null;</span>
+<span class="pc bpc" id="L1000" title="1 of 4 branches missed.">			if (value.isNone() || value.isNull())</span>
+<span class="fc" id="L1001">				return null;</span>
 
-<span class="pc bpc" id="L560" title="1 of 2 branches missed.">			if (!value.isObject())</span>
-<span class="nc" id="L561">				throw new SurrealException(&quot;Unexpected value: &quot; + value);</span>
+<span class="pc bpc" id="L1003" title="1 of 2 branches missed.">			if (!value.isObject())</span>
+<span class="nc" id="L1004">				throw new SurrealException(&quot;Unexpected value: &quot; + value);</span>
 
-<span class="fc" id="L563">			return convertObject(clazz, value);</span>
-<span class="nc" id="L564">		} catch (ReflectiveOperationException e) {</span>
-<span class="nc" id="L565">			throw new SurrealException(&quot;Failed to create instance of &quot; + clazz.getName(), e);</span>
+<span class="fc" id="L1006">			return convertObject(clazz, value);</span>
+<span class="nc" id="L1007">		} catch (ReflectiveOperationException e) {</span>
+<span class="nc" id="L1008">			throw new SurrealException(&quot;Failed to create instance of &quot; + clazz.getName(), e);</span>
 		}
 	}
 }

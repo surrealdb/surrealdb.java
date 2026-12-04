@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ValueMut.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">surrealdb</a> &gt; <a href="index.source.html" class="el_package">com.surrealdb</a> &gt; <span class="el_source">ValueMut.java</span></div><h1>ValueMut.java</h1><pre class="source lang-java linenums">package com.surrealdb;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -14,8 +17,8 @@ import java.util.UUID;
 public class ValueMut extends Native {
 
 	private ValueMut(long ptr) {
-<span class="fc" id="L17">		super(ptr);</span>
-<span class="fc" id="L18">	}</span>
+<span class="fc" id="L20">		super(ptr);</span>
+<span class="fc" id="L21">	}</span>
 
 	private static native long newNone();
 
@@ -29,9 +32,37 @@ public class ValueMut extends Native {
 
 	private static native long newLong(long l);
 
+	private static native long newI8(int i);
+
+	private static native long newU8(int i);
+
+	private static native long newI16(int i);
+
+	private static native long newU16(int i);
+
+	private static native long newI32(int i);
+
+	private static native long newU32(long l);
+
+	private static native long newU64(long bits);
+
+	private static native long newF16(float f);
+
+	private static native long newF32(float f);
+
 	private static native long newDecimal(String s);
 
+	private static native long newBigDecimal(String s);
+
 	private static native long newDuration(long seconds, int nanos);
+
+	private static native long newDate(long epochDay);
+
+	private static native long newTime(long nanoOfDay);
+
+	private static native long newTimestamp(long seconds, long nanos);
+
+	private static native long newInterval(int months, int days, long micros);
 
 	private static native long newDatetime(long seconds, long nanos);
 
@@ -60,31 +91,307 @@ public class ValueMut extends Native {
 	private native long copy(long ptr);
 
 	public static ValueMut createNone() {
-<span class="fc" id="L63">		return new ValueMut(newNone());</span>
+<span class="fc" id="L94">		return new ValueMut(newNone());</span>
 	}
 
 	public static ValueMut createNull() {
-<span class="fc" id="L67">		return new ValueMut(newNull());</span>
+<span class="fc" id="L98">		return new ValueMut(newNull());</span>
 	}
 
 	public static ValueMut createString(String s) {
-<span class="fc" id="L71">		return new ValueMut(newString(s));</span>
+<span class="fc" id="L102">		return new ValueMut(newString(s));</span>
 	}
 
 	public static ValueMut createBoolean(boolean b) {
-<span class="fc" id="L75">		return new ValueMut(newBoolean(b));</span>
+<span class="fc" id="L106">		return new ValueMut(newBoolean(b));</span>
 	}
 
 	public static ValueMut createDouble(double d) {
-<span class="fc" id="L79">		return new ValueMut(newDouble(d));</span>
+<span class="fc" id="L110">		return new ValueMut(newDouble(d));</span>
 	}
 
 	public static ValueMut createLong(long l) {
-<span class="fc" id="L83">		return new ValueMut(newLong(l));</span>
+<span class="fc" id="L114">		return new ValueMut(newLong(l));</span>
 	}
 
+	// Sized numbers (SurrealDB 4.0).
+	//
+	// createLong, createDouble and the boxing done by ValueBuilder keep producing
+	// &lt;code&gt;int&lt;/code&gt; (i64) and &lt;code&gt;float&lt;/code&gt; (f64), whatever the Java type,
+	// so that schemas and 3.x servers behave as before. The factories below are the
+	// explicit opt-in to a sized kind. Sized kinds only exist on SurrealDB 4.0. The
+	// embedded engine keeps them end to end. Over a remote connection the SDK
+	// writes plain CBOR, which has no form for them, so it sends a sized value
+	// bound as a variable widened (sized integers as int, floats as float, a u64
+	// above Long.MAX_VALUE as a decimal), so there a TYPE i8 (etc.) schema field is
+	// what makes the stored kind sized. Results coming back from a remote 4.0
+	// server keep their kind.
+
+	private static final long U32_MAX = 0xFFFFFFFFL;
+	private static final int U64_BITS = 64;
+	private static final float F16_OVERFLOW = 65520f;
+
+	/**
+	 * Creates an 8-bit signed integer (&lt;code&gt;i8&lt;/code&gt;).
+	 */
+	public static ValueMut createI8(byte b) {
+<span class="fc" id="L138">		return new ValueMut(newI8(b));</span>
+	}
+
+	/**
+	 * Creates an 8-bit unsigned integer (&lt;code&gt;u8&lt;/code&gt;).
+	 *
+	 * @param i
+	 *            the value, from 0 to 255.
+	 * @throws IllegalArgumentException
+	 *             if the value is outside 0..255.
+	 */
+	public static ValueMut createU8(int i) {
+<span class="fc bfc" id="L150" title="All 4 branches covered.">		if (i &lt; 0 || i &gt; 0xFF) {</span>
+<span class="fc" id="L151">			throw new IllegalArgumentException(&quot;u8 value out of range (0..255): &quot; + i);</span>
+		}
+<span class="fc" id="L153">		return new ValueMut(newU8(i));</span>
+	}
+
+	/**
+	 * Creates a 16-bit signed integer (&lt;code&gt;i16&lt;/code&gt;).
+	 */
+	public static ValueMut createI16(short s) {
+<span class="fc" id="L160">		return new ValueMut(newI16(s));</span>
+	}
+
+	/**
+	 * Creates a 16-bit unsigned integer (&lt;code&gt;u16&lt;/code&gt;).
+	 *
+	 * @param i
+	 *            the value, from 0 to 65535.
+	 * @throws IllegalArgumentException
+	 *             if the value is outside 0..65535.
+	 */
+	public static ValueMut createU16(int i) {
+<span class="fc bfc" id="L172" title="All 4 branches covered.">		if (i &lt; 0 || i &gt; 0xFFFF) {</span>
+<span class="fc" id="L173">			throw new IllegalArgumentException(&quot;u16 value out of range (0..65535): &quot; + i);</span>
+		}
+<span class="fc" id="L175">		return new ValueMut(newU16(i));</span>
+	}
+
+	/**
+	 * Creates a 32-bit signed integer (&lt;code&gt;i32&lt;/code&gt;).
+	 */
+	public static ValueMut createI32(int i) {
+<span class="fc" id="L182">		return new ValueMut(newI32(i));</span>
+	}
+
+	/**
+	 * Creates a 32-bit unsigned integer (&lt;code&gt;u32&lt;/code&gt;).
+	 *
+	 * @param l
+	 *            the value, from 0 to 4294967295.
+	 * @throws IllegalArgumentException
+	 *             if the value is outside 0..4294967295.
+	 */
+	public static ValueMut createU32(long l) {
+<span class="fc bfc" id="L194" title="All 4 branches covered.">		if (l &lt; 0 || l &gt; U32_MAX) {</span>
+<span class="fc" id="L195">			throw new IllegalArgumentException(&quot;u32 value out of range (0..4294967295): &quot; + l);</span>
+		}
+<span class="fc" id="L197">		return new ValueMut(newU32(l));</span>
+	}
+
+	/**
+	 * Creates a 64-bit unsigned integer (&lt;code&gt;u64&lt;/code&gt;) from a non-negative
+	 * &lt;code&gt;long&lt;/code&gt;. Use {@link #createU64(BigInteger)} for values above
+	 * {@link Long#MAX_VALUE}.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value is negative.
+	 */
+	public static ValueMut createU64(long l) {
+<span class="fc bfc" id="L209" title="All 2 branches covered.">		if (l &lt; 0) {</span>
+<span class="fc" id="L210">			throw new IllegalArgumentException(&quot;u64 value out of range (0..18446744073709551615): &quot; + l);</span>
+		}
+<span class="fc" id="L212">		return new ValueMut(newU64(l));</span>
+	}
+
+	/**
+	 * Creates a 64-bit unsigned integer (&lt;code&gt;u64&lt;/code&gt;).
+	 *
+	 * @param i
+	 *            the value, from 0 to 18446744073709551615.
+	 * @throws IllegalArgumentException
+	 *             if the value is outside 0..2^64-1.
+	 */
+	public static ValueMut createU64(BigInteger i) {
+<span class="fc bfc" id="L224" title="All 4 branches covered.">		if (i.signum() &lt; 0 || i.bitLength() &gt; U64_BITS) {</span>
+<span class="fc" id="L225">			throw new IllegalArgumentException(&quot;u64 value out of range (0..18446744073709551615): &quot; + i);</span>
+		}
+		// For a value in range, the low 64 bits are the unsigned value.
+<span class="fc" id="L228">		return new ValueMut(newU64(i.longValue()));</span>
+	}
+
+	/**
+	 * Creates a 32-bit IEEE 754 floating-point number (&lt;code&gt;f32&lt;/code&gt;).
+	 */
+	public static ValueMut createF32(float f) {
+<span class="fc" id="L235">		return new ValueMut(newF32(f));</span>
+	}
+
+	/**
+	 * Creates a 16-bit IEEE 754 floating-point number (&lt;code&gt;f16&lt;/code&gt;). The value
+	 * is rounded to the nearest representable half-precision number.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if a finite value is too large for &lt;code&gt;f16&lt;/code&gt; (magnitude of
+	 *             65520 or more, which would round to infinity). NaN and infinities
+	 *             are kept.
+	 */
+	public static ValueMut createF16(float f) {
+<span class="fc bfc" id="L248" title="All 6 branches covered.">		if (!Float.isNaN(f) &amp;&amp; !Float.isInfinite(f) &amp;&amp; Math.abs(f) &gt;= F16_OVERFLOW) {</span>
+<span class="fc" id="L249">			throw new IllegalArgumentException(&quot;f16 value out of range (max magnitude 65504): &quot; + f);</span>
+		}
+<span class="fc" id="L251">		return new ValueMut(newF16(f));</span>
+	}
+
+	// The limits of the fixed-precision decimal kind: a 96-bit mantissa and a scale
+	// of at most 28. Its magnitude stays below 10^29, which is what the exponent
+	// checks below rely on.
+	private static final int DECIMAL_MAX_SCALE = 28;
+	private static final int DECIMAL_MAX_ADJUSTED_EXPONENT = 28;
+	private static final int DECIMAL_MIN_ADJUSTED_EXPONENT = -29;
+
+	// The limits of the arbitrary-precision kind in the SurrealDB 4.0 engine:
+	// 147455 significant digits (131072 before the decimal point and 16383 after),
+	// an exponent of at most that magnitude in the text it reads, and a scale of at
+	// most twice that.
+	static final int BIGDECIMAL_MAX_DIGITS = 131_072 + 16_383;
+	static final long BIGDECIMAL_MAX_EXPONENT = BIGDECIMAL_MAX_DIGITS;
+	static final long BIGDECIMAL_MAX_SCALE = 2L * BIGDECIMAL_MAX_DIGITS;
+
+	/**
+	 * Creates a &lt;code&gt;decimal&lt;/code&gt;, the fixed-precision kind (a 96-bit mantissa
+	 * and a scale of up to 28), exactly as driver 2.2.0 did: digits beyond a scale
+	 * of 28 are rounded, so &lt;code&gt;1/3&lt;/code&gt; at 34 digits is stored with 28.
+	 * &lt;p&gt;
+	 * Use {@link #createBigDecimalKind(BigDecimal)} to keep a value that does not
+	 * fit, with arbitrary precision (SurrealDB 4.0).
+	 *
+	 * @throws SurrealException
+	 *             if the value does not fit a &lt;code&gt;decimal&lt;/code&gt; (it is 10^29 or
+	 *             more, or has more than 96 bits of mantissa); the message points
+	 *             to {@link #createBigDecimalKind(BigDecimal)}
+	 */
 	public static ValueMut createBigDecimal(BigDecimal d) {
-<span class="fc" id="L87">		return new ValueMut(newDecimal(d.toString()));</span>
+<span class="fc" id="L283">		final String text = decimalText(d);</span>
+		try {
+<span class="fc" id="L285">			return new ValueMut(newDecimal(text));</span>
+<span class="fc" id="L286">		} catch (SurrealException e) {</span>
+<span class="fc" id="L287">			throw new SurrealException(</span>
+<span class="fc" id="L288">					&quot;The number &quot; + abbreviate(d) + &quot; does not fit a SurrealDB decimal (at most 96 bits&quot;</span>
+<span class="fc" id="L289">							+ &quot; of mantissa and a scale of 28): &quot; + e.getMessage()</span>
+							+ &quot;. Use ValueMut.createBigDecimalKind to write it as a bigdecimal (SurrealDB 4.0)&quot;,
+					e);
+		}
+	}
+
+	// The text handed to the decimal parser. BigDecimal.toString() is what driver
+	// 2.2.0 passed, but it can use an exponent, which the parser refuses, and
+	// expanding an exponent in Java costs memory proportional to it. So the
+	// exponent is expanded only when the value is a plausible decimal, and the
+	// others fail or round to zero up front.
+	private static String decimalText(BigDecimal d) {
+<span class="fc" id="L301">		final String text = d.toString();</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">		if (text.indexOf('E') &lt; 0) {</span>
+<span class="fc" id="L303">			return text;</span>
+		}
+<span class="fc" id="L305">		final long adjusted = (long) d.precision() - d.scale() - 1;</span>
+<span class="fc bfc" id="L306" title="All 4 branches covered.">		if (d.signum() == 0 || adjusted &lt; DECIMAL_MIN_ADJUSTED_EXPONENT) {</span>
+			// Below 10^-29 the 28 digits of a decimal round it to zero.
+<span class="fc" id="L308">			return &quot;0&quot;;</span>
+		}
+<span class="fc bfc" id="L310" title="All 2 branches covered.">		if (adjusted &gt; DECIMAL_MAX_ADJUSTED_EXPONENT) {</span>
+<span class="fc" id="L311">			throw new SurrealException(&quot;The number &quot; + abbreviate(d)</span>
+					+ &quot; does not fit a SurrealDB decimal (it is 10^29 or more). Use ValueMut.createBigDecimalKind to&quot;
+					+ &quot; write it as a bigdecimal (SurrealDB 4.0)&quot;);
+		}
+<span class="fc" id="L315">		return d.toPlainString();</span>
+	}
+
+	private static String abbreviate(BigDecimal d) {
+<span class="fc" id="L319">		final String text = d.toString();</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">		return text.length() &lt;= 60</span>
+<span class="fc" id="L321">				? text</span>
+<span class="fc" id="L322">				: text.substring(0, 30) + &quot;...&quot; + text.substring(text.length() - 20) + &quot; (&quot; + text.length()</span>
+<span class="fc" id="L323">						+ &quot; characters)&quot;;</span>
+	}
+
+	/**
+	 * Creates a &lt;code&gt;bigdecimal&lt;/code&gt;, the arbitrary-precision kind of SurrealDB
+	 * 4.0: the exact value is kept, up to the engine's limits of 147455 significant
+	 * digits and a scale of 294910. Plain Java &lt;code&gt;BigDecimal&lt;/code&gt; values are
+	 * written as &lt;code&gt;decimal&lt;/code&gt; by {@link #createBigDecimal(BigDecimal)}, as
+	 * in driver 2.x; this factory is the explicit opt-in to the new kind, like
+	 * {@link #createU64(BigInteger)} is for &lt;code&gt;u64&lt;/code&gt;.
+	 * &lt;p&gt;
+	 * A SurrealDB 3.x server has no &lt;code&gt;bigdecimal&lt;/code&gt; kind. Over a remote
+	 * connection the value is sent as a string (the digits are exact): cast it with
+	 * &lt;code&gt;&amp;lt;bigdecimal&amp;gt; $name&lt;/code&gt; in the query. A
+	 * &lt;code&gt;TYPE decimal&lt;/code&gt; field does not accept this kind.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value has more significant digits or a larger scale than
+	 *             the engine accepts, or expands to more digits. This is checked on
+	 *             the precision and scale alone, so a value such as
+	 *             &lt;code&gt;1E+100000000&lt;/code&gt; is refused at once.
+	 */
+	public static ValueMut createBigDecimalKind(BigDecimal d) {
+<span class="fc" id="L346">		checkBigDecimalLimits(d);</span>
+		try {
+			// An exponent is read without expanding it, so bigDecimalText() keeps it when
+			// the engine accepts it.
+<span class="fc" id="L350">			return new ValueMut(newBigDecimal(bigDecimalText(d)));</span>
+<span class="nc" id="L351">		} catch (SurrealException e) {</span>
+<span class="nc" id="L352">			throw new IllegalArgumentException(e.getMessage(), e);</span>
+		}
+	}
+
+	/**
+	 * Checks a value against the limits of the engine's arbitrary-precision kind
+	 * without expanding it.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value is over a limit
+	 */
+	static void checkBigDecimalLimits(BigDecimal d) {
+		// The rule of the engine's BigDecimal::from_str, applied to the value and not
+		// to one spelling of it (the engine reads 0.000...1 where it refuses
+		// 1E-294910): at most MAX_DIGITS significant digits, a scale of at most
+		// MAX_SCALE, and, for a negative scale, the digits of the expanded integer
+		// within MAX_DIGITS as well. A zero has no digits, and the engine stores it
+		// with a scale of 0 when the scale is negative.
+<span class="fc" id="L370">		final long precision = d.precision();</span>
+<span class="fc" id="L371">		final long scale = d.scale();</span>
+<span class="fc bfc" id="L372" title="All 2 branches covered.">		final boolean zero = d.signum() == 0;</span>
+<span class="fc bfc" id="L373" title="All 12 branches covered.">		if (scale &gt; BIGDECIMAL_MAX_SCALE || (!zero &amp;&amp; precision &gt; BIGDECIMAL_MAX_DIGITS)</span>
+				|| (!zero &amp;&amp; scale &lt; 0 &amp;&amp; precision - scale &gt; BIGDECIMAL_MAX_DIGITS)) {
+<span class="fc" id="L375">			throw new IllegalArgumentException(&quot;The number &quot; + abbreviate(d) + &quot; is beyond the limits of a SurrealDB&quot;</span>
+					+ &quot; bigdecimal (at most &quot; + BIGDECIMAL_MAX_DIGITS + &quot; significant digits and a scale of at most &quot;
+					+ BIGDECIMAL_MAX_SCALE + &quot;)&quot;);
+		}
+<span class="fc" id="L379">	}</span>
+
+	// The text the engine reads for a value that passed checkBigDecimalLimits: the
+	// scientific form of toString() when its exponent is within the engine's
+	// exponent limit, otherwise the plain digits (at most a few hundred thousand
+	// characters, since the scale is limited), or &quot;0&quot; for a zero with a negative
+	// scale.
+	static String bigDecimalText(BigDecimal d) {
+<span class="fc bfc" id="L387" title="All 4 branches covered.">		if (d.signum() == 0 &amp;&amp; d.scale() &lt; 0) {</span>
+<span class="fc" id="L388">			return &quot;0&quot;;</span>
+		}
+<span class="fc" id="L390">		final long adjusted = (long) d.precision() - d.scale() - 1;</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">		if (Math.abs(adjusted) &gt; BIGDECIMAL_MAX_EXPONENT) {</span>
+<span class="fc" id="L392">			return d.toPlainString();</span>
+		}
+<span class="fc" id="L394">		return d.toString();</span>
 	}
 
 	/**
@@ -97,19 +404,19 @@ public class ValueMut extends Native {
 	 *             if {@code d} is negative
 	 */
 	public static ValueMut createDuration(Duration d) {
-<span class="fc" id="L100">		return new ValueMut(newDuration(d.getSeconds(), d.getNano()));</span>
+<span class="fc" id="L407">		return new ValueMut(newDuration(d.getSeconds(), d.getNano()));</span>
 	}
 
 	public static ValueMut createDatetime(Instant i) {
-<span class="fc" id="L104">		return new ValueMut(newDatetime(i.getEpochSecond(), i.getNano()));</span>
+<span class="fc" id="L411">		return new ValueMut(newDatetime(i.getEpochSecond(), i.getNano()));</span>
 	}
 
 	public static ValueMut createDatetime(ZonedDateTime d) {
-<span class="fc" id="L108">		return createDatetime(d.toInstant());</span>
+<span class="fc" id="L415">		return createDatetime(d.toInstant());</span>
 	}
 
 	public static ValueMut createDatetime(OffsetDateTime d) {
-<span class="fc" id="L112">		return createDatetime(d.toInstant());</span>
+<span class="fc" id="L419">		return createDatetime(d.toInstant());</span>
 	}
 
 	/**
@@ -121,7 +428,7 @@ public class ValueMut extends Native {
 	 * information.
 	 */
 	public static ValueMut createDatetime(LocalDateTime d) {
-<span class="fc" id="L124">		return createDatetime(d.toInstant(ZoneOffset.UTC));</span>
+<span class="fc" id="L431">		return createDatetime(d.toInstant(ZoneOffset.UTC));</span>
 	}
 
 	/**
@@ -134,52 +441,107 @@ public class ValueMut extends Native {
 	 */
 	public static ValueMut createDatetime(java.util.Date d) {
 		try {
-<span class="fc" id="L137">			return createDatetime(d.toInstant());</span>
-<span class="fc" id="L138">		} catch (UnsupportedOperationException e) {</span>
+<span class="fc" id="L444">			return createDatetime(d.toInstant());</span>
+<span class="fc" id="L445">		} catch (UnsupportedOperationException e) {</span>
 			// java.sql.Date and java.sql.Time refuse toInstant()
-<span class="fc" id="L140">			return createDatetime(Instant.ofEpochMilli(d.getTime()));</span>
+<span class="fc" id="L447">			return createDatetime(Instant.ofEpochMilli(d.getTime()));</span>
 		}
 	}
 
+	/**
+	 * Creates a SurrealDB 4.0 &lt;code&gt;date&lt;/code&gt; (a calendar day with no time or
+	 * zone). Needs SurrealDB 4.0.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the date is outside the range SurrealDB supports (about years
+	 *             -262143 to 262142) or is the first or last day of that range,
+	 *             which SurrealDB uses for &lt;code&gt;-infinity&lt;/code&gt; and
+	 *             &lt;code&gt;infinity&lt;/code&gt;
+	 */
+	public static ValueMut createDate(LocalDate d) {
+		try {
+<span class="fc" id="L463">			return new ValueMut(newDate(d.toEpochDay()));</span>
+<span class="fc" id="L464">		} catch (SurrealException e) {</span>
+<span class="fc" id="L465">			throw new IllegalArgumentException(e.getMessage(), e);</span>
+		}
+	}
+
+	/**
+	 * Creates a SurrealDB 4.0 &lt;code&gt;time&lt;/code&gt; (a time of day with no date or
+	 * zone), with nanosecond precision. Needs SurrealDB 4.0.
+	 */
+	public static ValueMut createTime(LocalTime t) {
+<span class="fc" id="L474">		return new ValueMut(newTime(t.toNanoOfDay()));</span>
+	}
+
+	/**
+	 * Creates a SurrealDB 4.0 &lt;code&gt;timestamp&lt;/code&gt; (a date and time with no zone)
+	 * from the local date-time as it is, with nanosecond precision. Needs SurrealDB
+	 * 4.0.
+	 * &lt;p&gt;
+	 * A {@link LocalDateTime} written through a POJO, a {@link java.util.Map} or
+	 * {@link #createDatetime(LocalDateTime)} stays a &lt;code&gt;datetime&lt;/code&gt; (read as
+	 * UTC); this method is the only way to write a &lt;code&gt;timestamp&lt;/code&gt;.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value is outside the range SurrealDB supports or is the
+	 *             first or last instant of that range, which SurrealDB uses for
+	 *             &lt;code&gt;-infinity&lt;/code&gt; and &lt;code&gt;infinity&lt;/code&gt;
+	 */
+	public static ValueMut createTimestamp(LocalDateTime t) {
+		try {
+<span class="fc" id="L493">			return new ValueMut(newTimestamp(t.toEpochSecond(ZoneOffset.UTC), t.getNano()));</span>
+<span class="fc" id="L494">		} catch (SurrealException e) {</span>
+<span class="fc" id="L495">			throw new IllegalArgumentException(e.getMessage(), e);</span>
+		}
+	}
+
+	/**
+	 * Creates a SurrealDB 4.0 &lt;code&gt;interval&lt;/code&gt;. Needs SurrealDB 4.0.
+	 */
+	public static ValueMut createInterval(Interval i) {
+<span class="fc" id="L503">		return new ValueMut(newInterval(i.getMonths(), i.getDays(), i.getMicros()));</span>
+	}
+
 	public static ValueMut createUuid(UUID uuid) {
-<span class="fc" id="L145">		return new ValueMut(newUuid(uuid.toString()));</span>
+<span class="fc" id="L507">		return new ValueMut(newUuid(uuid.toString()));</span>
 	}
 
 	public static ValueMut createId(Id id) {
 		try {
-<span class="fc" id="L150">			return new ValueMut(newId(id.getPtr()));</span>
+<span class="fc" id="L512">			return new ValueMut(newId(id.getPtr()));</span>
 		} finally {
-<span class="fc" id="L152">			reachabilityFence(id);</span>
+<span class="fc" id="L514">			reachabilityFence(id);</span>
 		}
 	}
 
 	public static ValueMut createRecordId(RecordId recordId) {
 		try {
-<span class="fc" id="L158">			return new ValueMut(newRecordId(recordId.getPtr()));</span>
+<span class="fc" id="L520">			return new ValueMut(newRecordId(recordId.getPtr()));</span>
 		} finally {
-<span class="fc" id="L160">			reachabilityFence(recordId);</span>
+<span class="fc" id="L522">			reachabilityFence(recordId);</span>
 		}
 	}
 
 	public static ValueMut createGeometry(Geometry geometry) {
 		try {
-<span class="fc" id="L166">			return new ValueMut(newGeometry(geometry.getPtr()));</span>
+<span class="fc" id="L528">			return new ValueMut(newGeometry(geometry.getPtr()));</span>
 		} finally {
-<span class="fc" id="L168">			reachabilityFence(geometry);</span>
+<span class="fc" id="L530">			reachabilityFence(geometry);</span>
 		}
 	}
 
 	public static ValueMut createArray(Array array) {
 		try {
-<span class="fc" id="L174">			return new ValueMut(newArray(array.getPtr()));</span>
+<span class="fc" id="L536">			return new ValueMut(newArray(array.getPtr()));</span>
 		} finally {
-<span class="fc" id="L176">			reachabilityFence(array);</span>
+<span class="fc" id="L538">			reachabilityFence(array);</span>
 		}
 	}
 
 	public static ValueMut createArray(List&lt;ValueMut&gt; values) {
 		// The native side takes ownership of the values.
-<span class="fc" id="L182">		return new ValueMut(newArrayOf(takePtrs(values)));</span>
+<span class="fc" id="L544">		return new ValueMut(newArrayOf(takePtrs(values)));</span>
 	}
 
 	/**
@@ -197,36 +559,36 @@ public class ValueMut extends Native {
 	 */
 	public static ValueMut createSet(Collection&lt;?&gt; elements) {
 		// A caller's ValueMut element is copied, not consumed.
-<span class="fc" id="L200">		final List&lt;ValueMut&gt; values = ValueBuilder.convertElements(elements);</span>
+<span class="fc" id="L562">		final List&lt;ValueMut&gt; values = ValueBuilder.convertElements(elements);</span>
 		try {
 			// The native side takes ownership of the values.
-<span class="fc" id="L203">			return new ValueMut(newSetOf(takePtrs(values)));</span>
-<span class="nc" id="L204">		} catch (Throwable t) {</span>
+<span class="fc" id="L565">			return new ValueMut(newSetOf(takePtrs(values)));</span>
+<span class="nc" id="L566">		} catch (Throwable t) {</span>
 			// Whatever was not handed over is still ours to free.
-<span class="nc" id="L206">			ValueBuilder.freeAll(values);</span>
-<span class="nc" id="L207">			throw t;</span>
+<span class="nc" id="L568">			ValueBuilder.freeAll(values);</span>
+<span class="nc" id="L569">			throw t;</span>
 		}
 	}
 
 	public static ValueMut createObject(Object object) {
 		try {
-<span class="fc" id="L213">			return new ValueMut(newObject(object.getPtr()));</span>
+<span class="fc" id="L575">			return new ValueMut(newObject(object.getPtr()));</span>
 		} finally {
-<span class="fc" id="L215">			reachabilityFence(object);</span>
+<span class="fc" id="L577">			reachabilityFence(object);</span>
 		}
 	}
 
 	public static ValueMut createObject(List&lt;EntryMut&gt; entries) {
 		// The native side takes ownership of the entries.
-<span class="fc" id="L221">		return new ValueMut(newObjectOf(takePtrs(entries)));</span>
+<span class="fc" id="L583">		return new ValueMut(newObjectOf(takePtrs(entries)));</span>
 	}
 
 	public static ValueMut createFile(String bucket, String key) {
-<span class="fc" id="L225">		return new ValueMut(newFile(bucket, key));</span>
+<span class="fc" id="L587">		return new ValueMut(newFile(bucket, key));</span>
 	}
 
 	public static ValueMut createTable(String name) {
-<span class="fc" id="L229">		return new ValueMut(newTable(name));</span>
+<span class="fc" id="L591">		return new ValueMut(newTable(name));</span>
 	}
 
 	/**
@@ -235,7 +597,7 @@ public class ValueMut extends Native {
 	 * valid and reusable.
 	 */
 	ValueMut copy() {
-<span class="fc" id="L238">		return new ValueMut(copy(getPtr()));</span>
+<span class="fc" id="L600">		return new ValueMut(copy(getPtr()));</span>
 	}
 
 	@Override
@@ -251,7 +613,7 @@ public class ValueMut extends Native {
 
 	@Override
 	final NativeCleaner.Deleter deleter() {
-<span class="fc" id="L254">		return ValueMut::deleteInstance;</span>
+<span class="fc" id="L616">		return ValueMut::deleteInstance;</span>
 	}
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

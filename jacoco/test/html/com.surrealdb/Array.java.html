@@ -23,17 +23,20 @@ public class Array extends Native implements Iterable&lt;Value&gt;, AutoCloseabl
 	 * {@link java.time.Duration}, {@link java.time.Instant},
 	 * {@link java.time.ZonedDateTime}, {@link java.time.OffsetDateTime},
 	 * {@link java.time.LocalDateTime} (interpreted as UTC), {@link java.util.Date},
-	 * and the SurrealDB wrappers {@link Array}, {@link Id}, {@link RecordId}, and
-	 * {@link com.surrealdb.Object}. Unsupported types raise
-	 * {@link IllegalArgumentException}.
+	 * {@link ValueMut} (copied, so the caller keeps its value; this is how a sized
+	 * number is added), {@link java.time.LocalDate} (a SurrealDB 4.0 date),
+	 * {@link java.time.LocalTime} (a time), {@link java.time.Period} and
+	 * {@link Interval} (an interval), and the SurrealDB wrappers {@link Array},
+	 * {@link Id}, {@link RecordId}, and {@link com.surrealdb.Object}. Unsupported
+	 * types raise {@link IllegalArgumentException}.
 	 * &lt;p&gt;
 	 * To build a single-element {@code [null]} array, cast the argument:
 	 * {@code Array.of((java.lang.Object) null)}. A bare {@code Array.of(null)} is a
 	 * null varargs array and will throw {@link NullPointerException}.
 	 */
 	public static Array of(java.lang.Object... elements) {
-<span class="fc" id="L35">		Objects.requireNonNull(elements, &quot;elements&quot;);</span>
-<span class="fc" id="L36">		return fromList(Arrays.asList(elements));</span>
+<span class="fc" id="L38">		Objects.requireNonNull(elements, &quot;elements&quot;);</span>
+<span class="fc" id="L39">		return fromList(Arrays.asList(elements));</span>
 	}
 
 	/**
@@ -44,7 +47,7 @@ public class Array extends Native implements Iterable&lt;Value&gt;, AutoCloseabl
 	public static Array fromList(List&lt;?&gt; elements) {
 		// Everything is boxed first, so a failure leaves nothing half handed over.
 		// The native side then takes ownership of the boxed values.
-<span class="fc" id="L47">		return new Array(newOf(ValueBoxing.boxAndTakePtrs(elements)));</span>
+<span class="fc" id="L50">		return new Array(newOf(ValueBoxing.boxAndTakePtrs(elements)));</span>
 	}
 
 	private static native long newOf(long[] valueMutPtrs);
@@ -67,35 +70,35 @@ public class Array extends Native implements Iterable&lt;Value&gt;, AutoCloseabl
 	final native boolean equals(long ptr1, long ptr2);
 
 	final public Value get(int idx) {
-<span class="fc" id="L70">		return new Value(get(getPtr(), idx));</span>
+<span class="fc" id="L73">		return new Value(get(getPtr(), idx));</span>
 	}
 
 	final public int len() {
-<span class="fc" id="L74">		return len(getPtr());</span>
+<span class="fc" id="L77">		return len(getPtr());</span>
 	}
 
 	private static native void deleteInstance(long ptr);
 
 	@Override
 	final NativeCleaner.Deleter deleter() {
-<span class="fc" id="L81">		return Array::deleteInstance;</span>
+<span class="fc" id="L84">		return Array::deleteInstance;</span>
 	}
 
 	@Override
 	final public Iterator&lt;Value&gt; iterator() {
-<span class="fc" id="L86">		return new ValueIterator(iterator(getPtr()));</span>
+<span class="fc" id="L89">		return new ValueIterator(iterator(getPtr()));</span>
 	}
 
 	final public &lt;T&gt; Iterator&lt;T&gt; iterator(Class&lt;T&gt; clazz) {
-<span class="fc" id="L90">		return new ValueObjectIterator&lt;&gt;(clazz, iterator());</span>
+<span class="fc" id="L93">		return new ValueObjectIterator&lt;&gt;(clazz, iterator());</span>
 	}
 
 	final public Iterator&lt;Value&gt; synchronizedIterator() {
-<span class="fc" id="L94">		return new SynchronizedValueIterator(synchronizedIterator(getPtr()));</span>
+<span class="fc" id="L97">		return new SynchronizedValueIterator(synchronizedIterator(getPtr()));</span>
 	}
 
 	final public &lt;T&gt; Iterator&lt;T&gt; synchronizedIterator(Class&lt;T&gt; clazz) {
-<span class="nc" id="L98">		return new ValueObjectIterator&lt;&gt;(clazz, synchronizedIterator());</span>
+<span class="nc" id="L101">		return new ValueObjectIterator&lt;&gt;(clazz, synchronizedIterator());</span>
 	}
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

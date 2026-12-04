@@ -50,20 +50,22 @@ public class RecordId extends Native {
 	private static native long newRecordIdWithArray(String table, long arrayPtr);
 
 	private static long newRecordIdWithArray(String table, Array id) {
+<span class="fc" id="L53">		Id.checkKeyElement(id);</span>
 		try {
-<span class="fc" id="L54">			return newRecordIdWithArray(table, id.getPtr());</span>
+<span class="fc" id="L55">			return newRecordIdWithArray(table, id.getPtr());</span>
 		} finally {
-<span class="fc" id="L56">			reachabilityFence(id);</span>
+<span class="fc" id="L57">			reachabilityFence(id);</span>
 		}
 	}
 
 	private static native long newRecordIdWithObject(String table, long objectPtr);
 
 	private static long newRecordIdWithObject(String table, Object id) {
+<span class="fc" id="L64">		Id.checkKeyElement(id);</span>
 		try {
-<span class="fc" id="L64">			return newRecordIdWithObject(table, id.getPtr());</span>
+<span class="fc" id="L66">			return newRecordIdWithObject(table, id.getPtr());</span>
 		} finally {
-<span class="fc" id="L66">			reachabilityFence(id);</span>
+<span class="fc" id="L68">			reachabilityFence(id);</span>
 		}
 	}
 
@@ -84,15 +86,15 @@ public class RecordId extends Native {
 
 	@Override
 	final NativeCleaner.Deleter deleter() {
-<span class="fc" id="L87">		return RecordId::deleteInstance;</span>
+<span class="fc" id="L89">		return RecordId::deleteInstance;</span>
 	}
 
 	public String getTable() {
-<span class="fc" id="L91">		return getTable(getPtr());</span>
+<span class="fc" id="L93">		return getTable(getPtr());</span>
 	}
 
 	public Id getId() {
-<span class="fc" id="L95">		return new Id(getId(getPtr()));</span>
+<span class="fc" id="L97">		return new Id(getId(getPtr()));</span>
 	}
 
 }

@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Interval.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">surrealdb</a> &gt; <a href="index.source.html" class="el_package">com.surrealdb</a> &gt; <span class="el_source">Interval.java</span></div><h1>Interval.java</h1><pre class="source lang-java linenums">package com.surrealdb;
+
+import java.time.Duration;
+import java.time.Period;
+
+/**
+ * A SurrealDB 4.0 &lt;code&gt;interval&lt;/code&gt;: a span of calendar months, calendar
+ * days and microseconds, kept apart because a month or a day has no fixed
+ * length.
+ * &lt;p&gt;
+ * Instances are immutable. Each part is signed and independent of the others:
+ * &lt;code&gt;-1 month 2 days&lt;/code&gt; has months {@code -1} and days {@code 2}.
+ * Nothing is normalised, so {@code new Interval(0, 30, 0)} and
+ * {@code new Interval(1, 0, 0)} are different values here, even though
+ * SurrealDB compares them as equal (it counts a month as 30 days). Use
+ * {@link #equals(java.lang.Object)} for an identical interval, not an
+ * equivalent one.
+ */
+public final class Interval {
+
+	private final int months;
+	private final int days;
+	private final long micros;
+
+	/**
+	 * @param months
+	 *            the calendar months, which may be negative
+	 * @param days
+	 *            the calendar days, which may be negative
+	 * @param micros
+	 *            the microseconds, which may be negative
+	 */
+<span class="fc" id="L33">	public Interval(final int months, final int days, final long micros) {</span>
+<span class="fc" id="L34">		this.months = months;</span>
+<span class="fc" id="L35">		this.days = days;</span>
+<span class="fc" id="L36">		this.micros = micros;</span>
+<span class="fc" id="L37">	}</span>
+
+	/**
+	 * Same as {@link #Interval(int, int, long)}.
+	 */
+	public static Interval of(final int months, final int days, final long micros) {
+<span class="fc" id="L43">		return new Interval(months, days, micros);</span>
+	}
+
+<span class="fc" id="L46">	private static final java.util.regex.Pattern ISO = java.util.regex.Pattern.compile(</span>
+			&quot;P(?:(-?\\d{1,10})Y)?(?:(-?\\d{1,10})M)?(?:(-?\\d{1,10})D)?(?:T(?:(-?\\d{1,10})H)?(?:(-?\\d{1,10})M)?(?:(-?)(\\d{1,19})(?:\\.(\\d{1,6}))?S)?)?&quot;);
+
+	/**
+	 * Parses the ISO 8601 text of {@link #toString()}, which is also what SurrealDB
+	 * prints for an interval: &lt;code&gt;P[nY][nM][nD][T[nH][nM][n[.f]S]]&lt;/code&gt; with at
+	 * least one part. Every part may carry its own leading minus sign, the seconds
+	 * may have up to six fractional digits (microseconds), and a year is twelve
+	 * months. &lt;code&gt;parse(x.toString())&lt;/code&gt; equals &lt;code&gt;x&lt;/code&gt;. Nothing else
+	 * is accepted: no weeks, no plus signs, no lower case, and no more than 10
+	 * digits in a year, month, day, hour or minute part and 19 in the seconds, so a
+	 * very long input fails at once.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the text is not of that form or a part does not fit
+	 */
+	public static Interval parse(final CharSequence text) {
+<span class="fc bfc" id="L63" title="All 2 branches covered.">		if (text == null) {</span>
+<span class="fc" id="L64">			throw new IllegalArgumentException(&quot;The interval text is null&quot;);</span>
+		}
+<span class="fc" id="L66">		final java.util.regex.Matcher m = ISO.matcher(text);</span>
+<span class="fc bfc" id="L67" title="All 6 branches covered.">		if (!m.matches() || text.length() == 1 || text.charAt(text.length() - 1) == 'T') {</span>
+<span class="fc" id="L68">			throw new IllegalArgumentException(</span>
+<span class="fc" id="L69">					&quot;Not an ISO 8601 interval as SurrealDB prints it: '&quot; + shorten(text) + &quot;'&quot;);</span>
+		}
+<span class="fc" id="L71">		final java.math.BigInteger months = big(m.group(1)).multiply(java.math.BigInteger.valueOf(12))</span>
+<span class="fc" id="L72">				.add(big(m.group(2)));</span>
+<span class="fc" id="L73">		final java.math.BigInteger days = big(m.group(3));</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">		final java.math.BigInteger seconds = big(m.group(7) == null ? null : m.group(6) + m.group(7))</span>
+<span class="fc" id="L75">				.multiply(java.math.BigInteger.valueOf(1_000_000));</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">		final String fraction = m.group(8) == null ? &quot;&quot; : (m.group(8) + &quot;00000&quot;).substring(0, 6);</span>
+<span class="fc" id="L77">		final java.math.BigInteger micros = big(m.group(4)).multiply(java.math.BigInteger.valueOf(3_600_000_000L))</span>
+<span class="fc" id="L78">				.add(big(m.group(5)).multiply(java.math.BigInteger.valueOf(60_000_000)))</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">				.add(seconds.add(fraction.isEmpty()</span>
+<span class="fc" id="L80">						? java.math.BigInteger.ZERO</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">						: new java.math.BigInteger((m.group(6).isEmpty() ? &quot;&quot; : &quot;-&quot;) + fraction)));</span>
+<span class="pc bpc" id="L82" title="3 of 6 branches missed.">		if (months.bitLength() &gt; 31 || days.bitLength() &gt; 31 || micros.bitLength() &gt; 63) {</span>
+<span class="nc" id="L83">			throw new IllegalArgumentException(&quot;A part of the interval '&quot; + shorten(text) + &quot;' is out of range&quot;);</span>
+		}
+<span class="fc" id="L85">		return new Interval(months.intValue(), days.intValue(), micros.longValue());</span>
+	}
+
+	// The text for an error message: a very long input is not echoed in full.
+	private static String shorten(final CharSequence text) {
+<span class="fc bfc" id="L90" title="All 2 branches covered.">		return text.length() &lt;= 60</span>
+<span class="fc" id="L91">				? text.toString()</span>
+<span class="fc" id="L92">				: text.subSequence(0, 40) + &quot;... (&quot; + text.length() + &quot; characters)&quot;;</span>
+	}
+
+	private static java.math.BigInteger big(final String digits) {
+<span class="pc bpc" id="L96" title="1 of 4 branches missed.">		return digits == null || digits.isEmpty() ? java.math.BigInteger.ZERO : new java.math.BigInteger(digits);</span>
+	}
+
+	public int getMonths() {
+<span class="fc" id="L100">		return months;</span>
+	}
+
+	public int getDays() {
+<span class="fc" id="L104">		return days;</span>
+	}
+
+	public long getMicros() {
+<span class="fc" id="L108">		return micros;</span>
+	}
+
+	/**
+	 * The months and days as a {@link Period} (the months are not folded into
+	 * years). Call {@link Period#normalized()} to fold them: a {@code Period} field
+	 * of a POJO is read that way, so {@code P14M3D} reads back as {@code P1Y2M3D}.
+	 */
+	public Period toPeriod() {
+<span class="fc" id="L117">		return Period.of(0, months, days);</span>
+	}
+
+	/**
+	 * The microseconds as a {@link Duration}, which may be negative. The months and
+	 * days are not part of it.
+	 */
+	public Duration toDuration() {
+<span class="fc" id="L125">		return Duration.of(micros, java.time.temporal.ChronoUnit.MICROS);</span>
+	}
+
+	@Override
+	public boolean equals(final java.lang.Object o) {
+<span class="pc bpc" id="L130" title="1 of 2 branches missed.">		if (this == o) {</span>
+<span class="nc" id="L131">			return true;</span>
+		}
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">		if (!(o instanceof Interval)) {</span>
+<span class="nc" id="L134">			return false;</span>
+		}
+<span class="fc" id="L136">		final Interval other = (Interval) o;</span>
+<span class="pc bpc" id="L137" title="2 of 6 branches missed.">		return months == other.months &amp;&amp; days == other.days &amp;&amp; micros == other.micros;</span>
+	}
+
+	@Override
+	public int hashCode() {
+<span class="fc" id="L142">		int h = months;</span>
+<span class="fc" id="L143">		h = 31 * h + days;</span>
+<span class="fc" id="L144">		h = 31 * h + Long.hashCode(micros);</span>
+<span class="fc" id="L145">		return h;</span>
+	}
+
+	/**
+	 * The ISO 8601 text SurrealDB prints, such as &lt;code&gt;P1Y2M3DT4H5M6.5S&lt;/code&gt;.
+	 * Signs apply to the part they precede (&lt;code&gt;P-1M2DT-3H&lt;/code&gt;), and an empty
+	 * interval is &lt;code&gt;PT0S&lt;/code&gt;.
+	 */
+	@Override
+	public String toString() {
+<span class="fc" id="L155">		final StringBuilder out = new StringBuilder(&quot;P&quot;);</span>
+<span class="fc" id="L156">		final int years = months / 12;</span>
+<span class="fc" id="L157">		final int mons = months % 12;</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">		if (years != 0) {</span>
+<span class="fc" id="L159">			out.append(years).append('Y');</span>
+		}
+<span class="fc bfc" id="L161" title="All 2 branches covered.">		if (mons != 0) {</span>
+<span class="fc" id="L162">			out.append(mons).append('M');</span>
+		}
+<span class="fc bfc" id="L164" title="All 2 branches covered.">		if (days != 0) {</span>
+<span class="fc" id="L165">			out.append(days).append('D');</span>
+		}
+<span class="fc bfc" id="L167" title="All 2 branches covered.">		if (micros != 0) {</span>
+<span class="fc" id="L168">			out.append('T');</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">			final String sign = micros &lt; 0 ? &quot;-&quot; : &quot;&quot;;</span>
+			// -Long.MIN_VALUE overflows back to itself, which read as unsigned is the
+			// right magnitude, so the arithmetic below is unsigned.
+<span class="fc bfc" id="L172" title="All 2 branches covered.">			final long unsignedAbs = micros &lt; 0 ? -micros : micros;</span>
+<span class="fc" id="L173">			final long hours = Long.divideUnsigned(unsignedAbs, 3_600_000_000L);</span>
+<span class="fc" id="L174">			final long rest = Long.remainderUnsigned(unsignedAbs, 3_600_000_000L);</span>
+<span class="fc" id="L175">			final long mins = rest / 60_000_000L;</span>
+<span class="fc" id="L176">			final long secs = rest % 60_000_000L / 1_000_000L;</span>
+<span class="fc" id="L177">			final long frac = rest % 1_000_000L;</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">			if (hours != 0) {</span>
+<span class="fc" id="L179">				out.append(sign).append(Long.toUnsignedString(hours)).append('H');</span>
+			}
+<span class="fc bfc" id="L181" title="All 2 branches covered.">			if (mins != 0) {</span>
+<span class="fc" id="L182">				out.append(sign).append(mins).append('M');</span>
+			}
+<span class="fc bfc" id="L184" title="All 4 branches covered.">			if (secs != 0 || frac != 0) {</span>
+<span class="fc" id="L185">				out.append(sign).append(secs);</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">				if (frac != 0) {</span>
+<span class="fc" id="L187">					String digits = String.format(&quot;%06d&quot;, frac);</span>
+<span class="fc" id="L188">					int end = digits.length();</span>
+<span class="pc bpc" id="L189" title="1 of 4 branches missed.">					while (end &gt; 0 &amp;&amp; digits.charAt(end - 1) == '0') {</span>
+<span class="fc" id="L190">						end--;</span>
+					}
+<span class="fc" id="L192">					out.append('.').append(digits, 0, end);</span>
+				}
+<span class="fc" id="L194">				out.append('S');</span>
+			}
+		}
+<span class="fc bfc" id="L197" title="All 2 branches covered.">		if (out.length() == 1) {</span>
+<span class="fc" id="L198">			out.append(&quot;T0S&quot;);</span>
+		}
+<span class="fc" id="L200">		return out.toString();</span>
+	}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

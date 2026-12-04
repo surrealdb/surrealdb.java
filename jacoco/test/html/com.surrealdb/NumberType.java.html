@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NumberType.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">surrealdb</a> &gt; <a href="index.source.html" class="el_package">com.surrealdb</a> &gt; <span class="el_source">NumberType.java</span></div><h1>NumberType.java</h1><pre class="source lang-java linenums">package com.surrealdb;
+
+/**
+ * The exact numeric kind of a SurrealDB number, as returned by
+ * {@link Value#getNumberType()}.
+ * &lt;p&gt;
+ * SurrealDB 4.0 adds sized integer and floating-point kinds next to the
+ * historical {@link #INT}, {@link #FLOAT} and {@link #DECIMAL} kinds. A 3.x
+ * server only ever produces those three.
+ * &lt;p&gt;
+ * {@link Value#isLong()} and {@link Value#isDouble()} stay true for every
+ * integer, respectively floating-point, kind, so code that does not care about
+ * the width does not need this enum.
+ */
+<span class="fc" id="L15">public enum NumberType {</span>
+	/** 8-bit signed integer (&lt;code&gt;i8&lt;/code&gt;). */
+<span class="fc" id="L17">	I8(&quot;i8&quot;),</span>
+	/** 8-bit unsigned integer (&lt;code&gt;u8&lt;/code&gt;). */
+<span class="fc" id="L19">	U8(&quot;u8&quot;),</span>
+	/** 16-bit signed integer (&lt;code&gt;i16&lt;/code&gt;). */
+<span class="fc" id="L21">	I16(&quot;i16&quot;),</span>
+	/** 16-bit unsigned integer (&lt;code&gt;u16&lt;/code&gt;). */
+<span class="fc" id="L23">	U16(&quot;u16&quot;),</span>
+	/** 32-bit signed integer (&lt;code&gt;i32&lt;/code&gt;). */
+<span class="fc" id="L25">	I32(&quot;i32&quot;),</span>
+	/** 32-bit unsigned integer (&lt;code&gt;u32&lt;/code&gt;). */
+<span class="fc" id="L27">	U32(&quot;u32&quot;),</span>
+	/** 64-bit signed integer (&lt;code&gt;int&lt;/code&gt;, alias &lt;code&gt;i64&lt;/code&gt;). */
+<span class="fc" id="L29">	INT(&quot;int&quot;),</span>
+	/**
+	 * 64-bit unsigned integer (&lt;code&gt;u64&lt;/code&gt;). Values above
+	 * {@link Long#MAX_VALUE} do not fit a Java &lt;code&gt;long&lt;/code&gt;, see
+	 * {@link Value#isBigInteger()}.
+	 */
+<span class="fc" id="L35">	U64(&quot;u64&quot;),</span>
+	/** 16-bit IEEE 754 floating point (&lt;code&gt;f16&lt;/code&gt;). */
+<span class="fc" id="L37">	F16(&quot;f16&quot;),</span>
+	/** 32-bit IEEE 754 floating point (&lt;code&gt;f32&lt;/code&gt;). */
+<span class="fc" id="L39">	F32(&quot;f32&quot;),</span>
+	/**
+	 * 64-bit IEEE 754 floating point (&lt;code&gt;float&lt;/code&gt;, alias &lt;code&gt;f64&lt;/code&gt;).
+	 */
+<span class="fc" id="L43">	FLOAT(&quot;float&quot;),</span>
+	/** Arbitrary-precision decimal (&lt;code&gt;decimal&lt;/code&gt;). */
+<span class="fc" id="L45">	DECIMAL(&quot;decimal&quot;),</span>
+	/**
+	 * Arbitrary-precision decimal with a wider range than {@link #DECIMAL}
+	 * (&lt;code&gt;bigdecimal&lt;/code&gt;, SurrealDB 4.0). {@link Value#isBigDecimal()} is
+	 * true for it and for {@link #DECIMAL}.
+	 */
+<span class="fc" id="L51">	BIGDECIMAL(&quot;bigdecimal&quot;);</span>
+
+	private final String surrealName;
+
+<span class="fc" id="L55">	NumberType(String surrealName) {</span>
+<span class="fc" id="L56">		this.surrealName = surrealName;</span>
+<span class="fc" id="L57">	}</span>
+
+	/**
+	 * The SurrealQL name of this kind, as returned by &lt;code&gt;type::of&lt;/code&gt;.
+	 */
+	public String getSurrealName() {
+<span class="fc" id="L63">		return surrealName;</span>
+	}
+
+	/**
+	 * True for the integer kinds: {@link #I8}, {@link #U8}, {@link #I16},
+	 * {@link #U16}, {@link #I32}, {@link #U32}, {@link #INT} and {@link #U64}.
+	 */
+	public boolean isInteger() {
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">		switch (this) {</span>
+			case F16 :
+			case F32 :
+			case FLOAT :
+			case DECIMAL :
+			case BIGDECIMAL :
+<span class="fc" id="L77">				return false;</span>
+			default :
+<span class="nc" id="L79">				return true;</span>
+		}
+	}
+
+	/**
+	 * True for the floating-point kinds: {@link #F16}, {@link #F32} and
+	 * {@link #FLOAT}.
+	 */
+	public boolean isFloatingPoint() {
+<span class="pc bpc" id="L88" title="1 of 6 branches missed.">		return this == F16 || this == F32 || this == FLOAT;</span>
+	}
+
+	static NumberType fromSurrealName(String name) {
+<span class="pc bpc" id="L92" title="1 of 2 branches missed.">		for (final NumberType type : values()) {</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">			if (type.surrealName.equals(name)) {</span>
+<span class="fc" id="L94">				return type;</span>
+			}
+		}
+<span class="nc" id="L97">		throw new SurrealException(&quot;Unknown number kind: &quot; + name);</span>
+	}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>
