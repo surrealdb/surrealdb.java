@@ -438,7 +438,7 @@ public class TemporalTests {
 			final InstantTargets out = v.get(InstantTargets.class);
 			final Instant instant = Instant.parse("2020-01-02T03:04:05.123456789Z");
 			assertEquals(instant, out.instant);
-			assertEquals(instant.atZone(java.time.ZoneOffset.UTC), out.zoned);
+			assertEquals(instant.atZone(java.time.ZoneId.of("UTC")), out.zoned);
 			assertEquals(instant.atOffset(java.time.ZoneOffset.UTC), out.offset);
 			assertEquals(java.util.Date.from(Instant.parse("2020-01-02T03:04:05.123Z")), out.date);
 			assertEquals(java.sql.Timestamp.from(Instant.parse("2020-01-02T03:04:05.123Z")), out.sqlTimestamp);
@@ -451,6 +451,26 @@ public class TemporalTests {
 			// Typed collections and maps take the same conversions
 			final Value list = eval(surreal, "[ts\"2020-01-02T03:04:05\"]");
 			assertEquals(LocalDateTime.of(2020, 1, 2, 3, 4, 5), list.getArray().get(0).getTimestamp());
+		}
+	}
+
+	@Test
+	void aTimestampMatchesADatetimeAndFillsADateAtMidnight() {
+		try (final Surreal surreal = connect()) {
+			final InstantTargets fromTimestamp = eval(surreal, "{ zoned: ts\"2020-01-02T03:04:05\" }")
+					.get(InstantTargets.class);
+			final InstantTargets fromDatetime = eval(surreal, "{ zoned: d\"2020-01-02T03:04:05Z\" }")
+					.get(InstantTargets.class);
+			// The same instant is the same value, zone included
+			assertEquals(fromDatetime.zoned, fromTimestamp.zoned);
+			assertEquals(fromDatetime.zoned.getZone(), fromTimestamp.zoned.getZone());
+			assertEquals(LocalDate.of(2020, 1, 2),
+					eval(surreal, "{ date: ts\"2020-01-02T00:00:00\" }").get(TemporalHolder.class).date);
+			for (final String bad : new String[]{"ts\"2020-01-02T00:00:01\"", "ts\"2020-01-02T00:00:00.000000001\""}) {
+				final Value v = eval(surreal, "{ date: " + bad + " }");
+				final SurrealException e = assertThrows(SurrealException.class, () -> v.get(TemporalHolder.class), bad);
+				assertTrue(e.getMessage().contains("time part"), e.getMessage());
+			}
 		}
 	}
 

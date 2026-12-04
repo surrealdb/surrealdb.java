@@ -23,7 +23,7 @@ import org.junit.jupiter.api.condition.OS;
 public class EngineFeaturesTests {
 
 	@Test
-	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "The persistence tests run on Linux and macOS")
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "Not run on Windows: CI runs these unit tests on Linux only")
 	void surrealkvPersistsAcrossConnections() throws IOException {
 		// Not @TempDir: JUnit deletes that straight after the test, while the engine
 		// may still be closing the store, which fails the test.
@@ -41,7 +41,7 @@ public class EngineFeaturesTests {
 	 * directory written by driver 2.x.
 	 */
 	@Test
-	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "The persistence tests run on Linux and macOS")
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "Not run on Windows: CI runs these unit tests on Linux only")
 	void rocksdbSchemeIsAnAliasOfSurrealkv() throws IOException {
 		final Path dir = Files.createTempDirectory("surrealdb-rocksdb");
 		try {

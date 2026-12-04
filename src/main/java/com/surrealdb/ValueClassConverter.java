@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.Period;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -287,7 +287,15 @@ class ValueClassConverter<T> {
 			if (type == LocalDateTime.class) {
 				return timestamp;
 			}
-			final java.lang.Object converted = dateTimeAs(timestamp.atZone(ZoneOffset.UTC), type);
+			if (type == LocalDate.class) {
+				// Like a datetime, a timestamp fills a date only at midnight.
+				if (!timestamp.toLocalTime().equals(LocalTime.MIDNIGHT)) {
+					throw new SurrealException("The timestamp " + timestamp + " has a time part, so it is not a date");
+				}
+				return timestamp.toLocalDate();
+			}
+			// The same zone as a datetime, so that equal instants are equal values.
+			final java.lang.Object converted = dateTimeAs(timestamp.atZone(ZoneId.of("UTC")), type);
 			if (converted != null) {
 				return converted;
 			}
@@ -427,6 +435,40 @@ class ValueClassConverter<T> {
 		return interval.toPeriod().normalized();
 	}
 
+	// An element of a byte[] field. The write side stores each byte as 0..255, so
+	// that range is read back (200 is the byte -56), as is a signed -128..127. A
+	// whole number of any kind is accepted (1.0 and 1dec are 1, as in 2.x); a
+	// fraction or a value out of range is not.
+	private static byte byteOf(final java.lang.Object e, final int index) {
+		if (!(e instanceof Number)) {
+			throw new SurrealException("Cannot convert " + (e == null ? "null" : e.getClass()) + " to byte");
+		}
+		BigDecimal whole = null;
+		if (e instanceof Double || e instanceof Float) {
+			final double d = ((Number) e).doubleValue();
+			if (!Double.isNaN(d) && !Double.isInfinite(d) && d == Math.rint(d) && Math.abs(d) < 1e6) {
+				whole = BigDecimal.valueOf((long) d);
+			}
+		} else if (e instanceof BigDecimal) {
+			final BigDecimal decimal = (BigDecimal) e;
+			if (decimal.signum() == 0 || decimal.stripTrailingZeros().scale() <= 0 && decimal.precision() < 20) {
+				whole = decimal;
+			}
+		} else if (e instanceof BigInteger) {
+			if (((BigInteger) e).bitLength() < 32) {
+				whole = new BigDecimal((BigInteger) e);
+			}
+		} else {
+			whole = BigDecimal.valueOf(((Number) e).longValue());
+		}
+		if (whole == null || whole.compareTo(BigDecimal.valueOf(Byte.MIN_VALUE)) < 0
+				|| whole.compareTo(BigDecimal.valueOf(255)) > 0) {
+			throw new SurrealException("Element " + index + " of the byte array is " + e
+					+ ", which is not a byte (it must be a whole number from -128 to 255)");
+		}
+		return (byte) whole.intValue();
+	}
+
 	// Convert a Value into the Java object suitable for the given declared type.
 	// Used by both the POJO field-setting path and the record canonical-constructor
 	// path.
@@ -452,22 +494,7 @@ class ValueClassConverter<T> {
 				final byte[] bytes = new byte[list.size()];
 				for (int i = 0; i < list.size(); i++) {
 					final java.lang.Object e = list.get(i);
-					if (e instanceof Long || e instanceof Integer || e instanceof Short || e instanceof Byte) {
-						// The write side stores each byte as 0..255, so that range is read back
-						// (200 is the byte -56), as is a signed -128..127.
-						final long b = ((Number) e).longValue();
-						if (b < Byte.MIN_VALUE || b > 255) {
-							throw new SurrealException("Element " + i + " of the byte array is " + b
-									+ ", which is not a byte (it must be from -128 to 255)");
-						}
-						bytes[i] = (byte) b;
-					} else if (e instanceof Number) {
-						throw new SurrealException("Element " + i + " of the byte array is " + e
-								+ ", which is not a byte (it must be a whole number from -128 to 255)");
-					} else {
-						throw new SurrealException(
-								"Cannot convert " + (e == null ? "null" : e.getClass()) + " to byte");
-					}
+					bytes[i] = byteOf(e, i);
 				}
 				return bytes;
 			}

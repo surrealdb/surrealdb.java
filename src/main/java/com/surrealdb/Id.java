@@ -53,32 +53,51 @@ public class Id extends Native {
 		return new Id(newArrayId(ValueBoxing.boxAndTakePtrs(elements)));
 	}
 
-	private static final String SIZED_IN_KEY = "a ValueMut or a sized number (u8, f32, ...) cannot be part of a record id"
-			+ " key: pass a Java value (a long, int or other Number is stored as an i64)";
+	private static final String SIZED_IN_KEY = "a ValueMut, a sized number (u8, f32, ...) or a bigdecimal cannot be part"
+			+ " of a record id key: pass a Java value (a long, int or other Number is stored as an i64)";
 
 	/**
 	 * Refuses what would make a key differ from the same Java values: a
-	 * {@link ValueMut}, which may carry a sized kind, and a sized number inside an
-	 * {@link Array} or an {@link Object} that is part of the key, at any depth.
+	 * {@link ValueMut}, which may carry a sized kind, and a sized number or a
+	 * bigdecimal inside an {@link Array}, an {@link Object}, a {@link RecordId} or
+	 * an {@link Id} that is part of the key, at any depth.
 	 */
 	static void checkKeyElement(final java.lang.Object element) {
 		if (element instanceof ValueMut) {
 			throw new IllegalArgumentException(SIZED_IN_KEY);
 		}
 		if (element instanceof Array) {
-			for (final Value value : (Array) element) {
-				try {
-					checkKeyValue(value);
-				} finally {
-					value.close();
+			try (final ValueIterator values = (ValueIterator) ((Array) element).iterator()) {
+				while (values.hasNext()) {
+					try (final Value value = values.next()) {
+						checkKeyValue(value);
+					}
 				}
 			}
 		} else if (element instanceof Object) {
-			for (final Entry entry : (Object) element) {
-				try (final Value value = entry.getValue()) {
-					checkKeyValue(value);
-				} finally {
-					entry.close();
+			try (final EntryIterator entries = (EntryIterator) ((Object) element).iterator()) {
+				while (entries.hasNext()) {
+					try (final Entry entry = entries.next(); final Value value = entry.getValue()) {
+						checkKeyValue(value);
+					}
+				}
+			}
+		} else if (element instanceof RecordId) {
+			final Id id = ((RecordId) element).getId();
+			try {
+				checkKeyElement(id);
+			} finally {
+				id.close();
+			}
+		} else if (element instanceof Id) {
+			final Id id = (Id) element;
+			if (id.isArray()) {
+				try (final Array nested = id.getArray()) {
+					checkKeyElement(nested);
+				}
+			} else if (id.isObject()) {
+				try (final Object nested = id.getObject()) {
+					checkKeyElement(nested);
 				}
 			}
 		}
@@ -97,6 +116,13 @@ public class Id extends Native {
 		} else if (value.isObject()) {
 			try (final Object nested = value.getObject()) {
 				checkKeyElement(nested);
+			}
+		} else if (value.isRecordId()) {
+			final RecordId nested = value.getRecordId();
+			try {
+				checkKeyElement(nested);
+			} finally {
+				nested.close();
 			}
 		}
 	}

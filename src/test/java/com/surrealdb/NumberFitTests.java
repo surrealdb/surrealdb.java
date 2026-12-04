@@ -246,7 +246,12 @@ public class NumberFitTests {
 					eval(surreal, "{ data: [0, 1, 127, 128, 200, 255] }").get(ByteData.class).data);
 			assertArrayEquals(new byte[]{-128, -1, 5},
 					eval(surreal, "{ data: [-128, -1, 5] }").get(ByteData.class).data);
-			for (final String bad : new String[]{"[300]", "[256]", "[-129]", "[1, 2, 1000000]", "[1.5]"}) {
+			// A whole number of any kind is a byte, as in 2.x
+			assertArrayEquals(new byte[]{1, 2, -1, -128, 0},
+					eval(surreal, "{ data: [1.0, 2dec, 255.0, -128.0f, 0.0] }").get(ByteData.class).data);
+			for (final String bad : new String[]{"[300]", "[256]", "[-129]", "[1, 2, 1000000]", "[1.5]", "[300.0]",
+					"[-129dec]", "[2.5dec]", "[1e30]", "[<float> 'NaN']", "[<float> 'inf']",
+					"[18446744073709551615u64]"}) {
 				final Value v = eval(surreal, "{ data: " + bad + " }");
 				assertThrows(SurrealException.class, () -> v.get(ByteData.class), bad);
 			}

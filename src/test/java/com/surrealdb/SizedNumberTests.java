@@ -411,6 +411,28 @@ public class SizedNumberTests {
 				assertThrows(IllegalArgumentException.class, () -> new RecordId("t", o));
 				assertThrows(IllegalArgumentException.class, () -> Id.from(o));
 			}
+			// ... and so is a record id that holds one, inside an array or an id
+			final Value nestedId = surreal.query("RETURN t:[1u8]").take(0);
+			assertTrue(nestedId.isRecordId());
+			{
+				final RecordId inner = nestedId.getRecordId();
+				final IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+						() -> new RecordId("t", Array.of(inner)));
+				assertTrue(e.getMessage().contains("u8"), e.getMessage());
+				assertThrows(IllegalArgumentException.class, () -> Id.from(inner));
+				assertThrows(IllegalArgumentException.class, () -> Id.from("x", Array.of(inner)));
+				assertThrows(IllegalArgumentException.class, () -> Id.from(inner.getId()));
+			}
+			// The message names a bigdecimal accurately
+			final IllegalArgumentException big = assertThrows(IllegalArgumentException.class,
+					() -> Id.from(Array.of(ValueMut.createBigDecimalKind(new java.math.BigDecimal("1.5")))));
+			assertTrue(big.getMessage().contains("bigdecimal"), big.getMessage());
+			// A plain record id inside a key is fine
+			{
+				final RecordId plain = new RecordId("t", 1L);
+				assertTrue(Id.from("x", plain) != null);
+				assertTrue(new RecordId("t", Array.of(plain)) != null);
+			}
 			// A ValueMut at any depth of a Java value is still refused, and plain values
 			// (every Java number is an i64 or f64) are accepted at any depth
 			assertTrue(Id.from(Array.of(ValueMut.createString("x"))) != null);
