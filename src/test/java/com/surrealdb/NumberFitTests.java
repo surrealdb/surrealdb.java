@@ -1,5 +1,6 @@
 package com.surrealdb;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.util.Collections;
@@ -12,8 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.surrealdb.pojos.ByteData;
 import com.surrealdb.pojos.DecimalHolder;
@@ -134,11 +138,70 @@ public class NumberFitTests {
 		}
 	}
 
+	private static BigDecimal wide(final int scale) {
+		return new BigDecimal(BigInteger.ONE, scale);
+	}
+
+	private static void assertReadsBack(final Value v, final BigDecimal expected, final String label) {
+		final DecimalHolder holder = v.get(DecimalHolder.class);
+		assertEquals(0, expected.compareTo(holder.value), label);
+	}
+
+	@Test
+	void aWideBigDecimalReadsBackFromItsPositionalText() {
+		try (final Surreal surreal = connect()) {
+			// The embedded engine prints a bigdecimal positionally, so a scale of 150001
+			// or 294910 is a string of about that many characters
+			for (final int scale : new int[]{150_001, 294_910}) {
+				final BigDecimal d = wide(scale);
+				final Value v = surreal.query("RETURN { value: <string> $v }",
+						Collections.singletonMap("v", ValueMut.createBigDecimalKind(d))).take(0);
+				assertReadsBack(v, d, "scale " + scale);
+			}
+			// Zeros after the point are not significant digits, however many there are
+			final char[] zeros = new char[147_455];
+			java.util.Arrays.fill(zeros, '0');
+			final char[] nines = new char[147_455];
+			java.util.Arrays.fill(nines, '9');
+			final String zerosThenDigits = "0." + new String(zeros) + new String(nines);
+			final Value both = surreal.query("RETURN { value: $v }",
+					Collections.singletonMap("v", ValueMut.createString(zerosThenDigits))).take(0);
+			assertEquals(147_455, both.get(DecimalHolder.class).value.precision());
+			// Past the longest positional text of an accepted value is refused fast
+			final Value tooLong = textValue(surreal, "value", '0', 300_000);
+			failsFast(SurrealException.class, () -> tooLong.get(DecimalHolder.class));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"ws", "http"})
+	void aWideBigDecimalRoundTripsRemote(final String protocol) {
+		final String url = protocol.equals("ws") ? TestServer.WS_URL : TestServer.HTTP_URL;
+		try (final Surreal surreal = TestServer.connect(url)) {
+			Assumptions.assumeTrue(Surreal.atLeast(surreal.version(), 4, 0), "bigdecimal needs server 4.0+");
+			for (final int scale : new int[]{150_001, 294_910}) {
+				final BigDecimal d = wide(scale);
+				// As sent (the server hands back its positional text) and cast back
+				final Value sent = surreal
+						.query("RETURN { value: $v }", Collections.singletonMap("v", ValueMut.createBigDecimalKind(d)))
+						.take(0);
+				assertReadsBack(sent, d, "sent, scale " + scale);
+				final Value cast = surreal.query("RETURN { value: <bigdecimal> $v }",
+						Collections.singletonMap("v", ValueMut.createBigDecimalKind(d))).take(0);
+				assertReadsBack(cast, d, "cast, scale " + scale);
+			}
+		}
+	}
+
 	@Test
 	void aDoubleBeyondTheFloatRangeThrows() {
 		try (final Surreal surreal = connect()) {
-			final double[] over = {3.5e38, -3.5e38, 1e300, -1e300, Double.MAX_VALUE,
-					Math.nextUp((double) Float.MAX_VALUE)};
+			// The first double that rounds to an infinity as a float is halfway between the
+			// largest float and the next power of two
+			final double firstInfinite = (double) Float.MAX_VALUE + Math.ulp(Float.MAX_VALUE) / 2;
+			assertTrue(Float.isInfinite((float) firstInfinite));
+			assertTrue(!Float.isInfinite((float) Math.nextDown(firstInfinite)));
+			final double[] over = {3.5e38, -3.5e38, 1e300, -1e300, Double.MAX_VALUE, firstInfinite, -firstInfinite};
 			for (final double d : over) {
 				final Value v = surreal.query("RETURN { floatPrimitive: $v, floatObject: $v }",
 						Collections.singletonMap("v", ValueMut.createDouble(d))).take(0);
@@ -156,6 +219,13 @@ public class NumberFitTests {
 					.get(SizedNumbers.class);
 			assertEquals(Float.MAX_VALUE, max.floatPrimitive);
 			assertEquals(1e300, max.doublePrimitive);
+			// 3.4028235e38 is Float.toString(Float.MAX_VALUE), and the doubles up to the
+			// rounding threshold still read as the largest float, as in 2.x
+			for (final double d : new double[]{3.4028235e38, Math.nextDown(firstInfinite)}) {
+				final Map<String, ValueMut> one = Collections.singletonMap("v", ValueMut.createDouble(d));
+				assertEquals(Float.MAX_VALUE, surreal.query("RETURN { floatPrimitive: $v }", one).take(0)
+						.get(SizedNumbers.class).floatPrimitive);
+			}
 			final SizedNumbers inf = eval(surreal, "{ floatPrimitive: <float> 'inf', floatObject: <float> '-inf' }")
 					.get(SizedNumbers.class);
 			assertEquals(Float.POSITIVE_INFINITY, inf.floatPrimitive);

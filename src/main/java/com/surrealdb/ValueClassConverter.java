@@ -189,9 +189,10 @@ class ValueClassConverter<T> {
 		if (value.isDouble()) {
 			final double d = value.getDouble();
 			if (type == Float.TYPE || type == Float.class) {
-				// NaN and the infinities pass through; a finite value beyond the float range
-				// would become an infinity.
-				if (!Double.isNaN(d) && !Double.isInfinite(d) && Math.abs(d) > Float.MAX_VALUE) {
+				// NaN and the infinities pass through; a finite double that rounds to an
+				// infinity as a float does not fit (3.4028235e38 still rounds to the largest
+				// float, as it always did).
+				if (!Double.isInfinite(d) && Float.isInfinite((float) d)) {
 					throw new SurrealException(
 							"Value " + d + " does not fit in " + type.getName() + "; use a field of type double");
 				}
@@ -334,21 +335,24 @@ class ValueClassConverter<T> {
 		return null;
 	}
 
-	// The room, beyond the digits, for a sign, a decimal point and an exponent such
-	// as E+147455.
+	// The room, beyond the longest positional text, for a sign, a decimal point and
+	// an exponent such as E+147455.
 	private static final int NUMBER_TEXT_SLACK = 32;
 
 	// Refuses a string that cannot be a number within the engine's limits before
 	// BigDecimal parses it: parsing takes time quadratic in the number of digits
 	// (seconds for a few hundred thousand). A cheap scan counts the significant
-	// digits, and the length is bounded by the digits the engine accepts plus a
-	// little room for the sign, the point and the exponent.
+	// digits, which are the real limit. The length is bounded by the longest
+	// positional text of a value the engine accepts, a scale of 294910 (such as
+	// 0.000...1, which a remote server sends back), plus a little room for the sign
+	// and the point. Zeros before the first non-zero digit are not significant.
 	private static void checkNumberText(final String text, final Class<?> type) {
 		final int max = ValueMut.BIGDECIMAL_MAX_DIGITS;
 		final int length = text.length();
-		if (length > max + NUMBER_TEXT_SLACK) {
+		if (length > ValueMut.BIGDECIMAL_MAX_SCALE + NUMBER_TEXT_SLACK) {
 			throw new SurrealException("The string of " + length + " characters is too long for a number: the engine "
-					+ "accepts at most " + max + " digits, so it does not fit in " + type.getName());
+					+ "accepts at most " + max + " significant digits and a scale of " + ValueMut.BIGDECIMAL_MAX_SCALE
+					+ ", so it does not fit in " + type.getName());
 		}
 		int digits = 0;
 		boolean leading = true;
