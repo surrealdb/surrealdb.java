@@ -250,34 +250,131 @@ public class ValueMut extends Native {
 		return new ValueMut(newF16(f));
 	}
 
-	// The largest scale and mantissa size of the fixed-precision decimal kind.
+	// The limits of the fixed-precision decimal kind: a 96-bit mantissa and a scale
+	// of at most 28.
+	// Its magnitude stays below 10^29, which is what the exponent checks below rely
+	// on.
 	private static final int DECIMAL_MAX_SCALE = 28;
-	private static final int DECIMAL_MAX_BITS = 96;
+	private static final int DECIMAL_MAX_ADJUSTED_EXPONENT = 28;
+	private static final int DECIMAL_MIN_ADJUSTED_EXPONENT = -29;
+
+	// The limits of the arbitrary-precision kind in the SurrealDB 4.0 engine:
+	// 147455
+	// significant digits (131072 before the decimal point and 16383 after), an
+	// exponent of at most that magnitude, and a scale of at most twice that.
+	static final int BIGDECIMAL_MAX_DIGITS = 131_072 + 16_383;
+	static final long BIGDECIMAL_MAX_EXPONENT = BIGDECIMAL_MAX_DIGITS;
+	static final long BIGDECIMAL_MAX_SCALE = 2L * BIGDECIMAL_MAX_DIGITS;
 
 	/**
-	 * Creates a decimal number. The exact value is always kept: it is written as
-	 * <code>decimal</code> (a mantissa of up to 96 bits and a scale of up to 28)
-	 * when it fits, and as <code>bigdecimal</code> (arbitrary precision) otherwise.
-	 * The <code>bigdecimal</code> kind needs SurrealDB 4.0. Over a remote
-	 * connection a bound <code>bigdecimal</code> reaches the server as a string
-	 * (the digits are exact): cast it with <code>&lt;bigdecimal&gt; $name</code> in
-	 * the query, or store it in a <code>TYPE bigdecimal</code> field.
+	 * Creates a <code>decimal</code>, the fixed-precision kind (a 96-bit mantissa
+	 * and a scale of up to 28), exactly as driver 2.2.0 did: digits beyond a scale
+	 * of 28 are rounded, so <code>1/3</code> at 34 digits is stored with 28.
+	 * <p>
+	 * Use {@link #createBigDecimalKind(BigDecimal)} to keep a value that does not
+	 * fit, with arbitrary precision (SurrealDB 4.0).
+	 *
+	 * @throws SurrealException
+	 *             if the value does not fit a <code>decimal</code> (it is 10^29 or
+	 *             more, or has more than 96 bits of mantissa); the message points
+	 *             to {@link #createBigDecimalKind(BigDecimal)}
 	 */
 	public static ValueMut createBigDecimal(BigDecimal d) {
-		BigDecimal n = d;
-		if (n.scale() < 0) {
-			n = n.setScale(0);
+		final String text = decimalText(d);
+		try {
+			return new ValueMut(newDecimal(text));
+		} catch (SurrealException e) {
+			throw new SurrealException(
+					"The number " + abbreviate(d) + " does not fit a SurrealDB decimal (at most 96 bits"
+							+ " of mantissa and a scale of 28): " + e.getMessage()
+							+ ". Use ValueMut.createBigDecimalKind to write it as a bigdecimal (SurrealDB 4.0)",
+					e);
 		}
-		if (n.scale() > DECIMAL_MAX_SCALE) {
-			n = n.stripTrailingZeros();
-			if (n.scale() < 0) {
-				n = n.setScale(0);
-			}
+	}
+
+	// The text handed to the decimal parser. BigDecimal.toString() is what driver
+	// 2.2.0
+	// passed, but it can use an exponent, which the parser refuses, and expanding
+	// an
+	// exponent in Java costs memory proportional to it. So the exponent is expanded
+	// only
+	// when the value is a plausible decimal, and the others fail or round to zero
+	// up front.
+	private static String decimalText(BigDecimal d) {
+		final String text = d.toString();
+		if (text.indexOf('E') < 0) {
+			return text;
 		}
-		if (n.scale() <= DECIMAL_MAX_SCALE && n.unscaledValue().abs().bitLength() <= DECIMAL_MAX_BITS) {
-			return new ValueMut(newDecimal(n.toPlainString()));
+		final long adjusted = (long) d.precision() - d.scale() - 1;
+		if (d.signum() == 0 || adjusted < DECIMAL_MIN_ADJUSTED_EXPONENT) {
+			// Below 10^-29 the 28 digits of a decimal round it to zero.
+			return "0";
 		}
-		return new ValueMut(newBigDecimal(n.toPlainString()));
+		if (adjusted > DECIMAL_MAX_ADJUSTED_EXPONENT) {
+			throw new SurrealException("The number " + abbreviate(d)
+					+ " does not fit a SurrealDB decimal (it is 10^29 or more). Use ValueMut.createBigDecimalKind to"
+					+ " write it as a bigdecimal (SurrealDB 4.0)");
+		}
+		return d.toPlainString();
+	}
+
+	private static String abbreviate(BigDecimal d) {
+		final String text = d.toString();
+		return text.length() <= 60
+				? text
+				: text.substring(0, 30) + "..." + text.substring(text.length() - 20) + " (" + text.length()
+						+ " characters)";
+	}
+
+	/**
+	 * Creates a <code>bigdecimal</code>, the arbitrary-precision kind of SurrealDB
+	 * 4.0: the exact value is kept, up to the engine's limits of 147455 significant
+	 * digits and an exponent of the same magnitude. Plain Java
+	 * <code>BigDecimal</code> values are written as <code>decimal</code> by
+	 * {@link #createBigDecimal(BigDecimal)}, as in driver 2.x; this factory is the
+	 * explicit opt-in to the new kind, like {@link #createU64(BigInteger)} is for
+	 * <code>u64</code>.
+	 * <p>
+	 * A SurrealDB 3.x server has no <code>bigdecimal</code> kind. Over a remote
+	 * connection the value is sent as a string (the digits are exact): cast it with
+	 * <code>&lt;bigdecimal&gt; $name</code> in the query. A
+	 * <code>TYPE decimal</code> field does not accept this kind.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value has more digits, a larger exponent or a larger scale
+	 *             than the engine accepts. This is checked on the precision and
+	 *             scale alone, so a value such as <code>1E+100000000</code> is
+	 *             refused at once.
+	 */
+	public static ValueMut createBigDecimalKind(BigDecimal d) {
+		checkBigDecimalLimits(d);
+		try {
+			// toString() may use an exponent, which the parser reads without expanding it.
+			return new ValueMut(newBigDecimal(d.toString()));
+		} catch (SurrealException e) {
+			throw new IllegalArgumentException(e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Checks a value against the limits of the engine's arbitrary-precision kind
+	 * without expanding it.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value is over a limit
+	 */
+	static void checkBigDecimalLimits(BigDecimal d) {
+		final long precision = d.precision();
+		final long scale = d.scale();
+		final long adjusted = precision - scale - 1;
+		if (precision > BIGDECIMAL_MAX_DIGITS || scale > BIGDECIMAL_MAX_SCALE
+				|| (d.signum() != 0 && Math.abs(adjusted) > BIGDECIMAL_MAX_EXPONENT)
+				|| (d.signum() == 0 && Math.abs(scale) > BIGDECIMAL_MAX_EXPONENT)
+				|| (scale < 0 && d.signum() != 0 && precision - scale > BIGDECIMAL_MAX_DIGITS)) {
+			throw new IllegalArgumentException("The number " + abbreviate(d) + " is beyond the limits of a SurrealDB"
+					+ " bigdecimal (at most " + BIGDECIMAL_MAX_DIGITS + " digits and an exponent of at most "
+					+ BIGDECIMAL_MAX_EXPONENT + ")");
+		}
 	}
 
 	/**

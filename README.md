@@ -248,6 +248,12 @@ so existing schemas and 3.x servers behave as before. Opt in to a sized kind exp
 `ValueMut.createI8`, `createU8`, `createI16`, `createU16`, `createI32`, `createU32`, `createU64`,
 `createF16` and `createF32`.
 
+Decimals: a Java `BigDecimal` (and a `BigInteger` beyond 63 bits) is written as a `decimal`, as
+in driver 2.x: a 96-bit mantissa and a scale of at most 28, with the digits beyond that rounded and
+a larger value rejected with a `SurrealException`. To keep a value that does not fit, write the
+SurrealDB 4.0 arbitrary-precision kind explicitly with `ValueMut.createBigDecimalKind` (up to 147455
+digits; a `TYPE decimal` field does not accept it, and a 3.x server has no such kind).
+
 Results keep their kind on the embedded engine and over a remote connection to a 4.0 server. Values
 you send are different: the embedded engine keeps the kind of a bound `ValueMut`, but a remote
 connection widens it (sized integers become `int`, floats become `float`, a `u64` above

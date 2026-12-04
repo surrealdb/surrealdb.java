@@ -50,13 +50,22 @@ final class ValueBoxing {
 
 	/**
 	 * A BigInteger that fits a long is written as an int, like every other Java
-	 * integer type. A larger one is written as a decimal when it fits one (up to 96
-	 * bits) and as a bigdecimal otherwise, which needs SurrealDB 4.0; the exact
-	 * value is kept either way.
+	 * integer type. A larger one is written as a decimal, as driver 2.2.0 did,
+	 * which holds up to 96 bits.
+	 *
+	 * @throws SurrealException
+	 *             if the value has more than 96 bits; use
+	 *             {@link ValueMut#createBigDecimalKind(BigDecimal)} for it
 	 */
 	static ValueMut boxBigInteger(BigInteger big) {
 		if (big.bitLength() <= 63) {
 			return ValueMut.createLong(big.longValue());
+		}
+		if (big.bitLength() > 100) {
+			// Refuse before converting a huge value to text
+			throw new SurrealException("The integer of " + big.bitLength()
+					+ " bits does not fit a SurrealDB decimal (at most 96 bits). Use ValueMut.createBigDecimalKind"
+					+ " to write it as a bigdecimal (SurrealDB 4.0)");
 		}
 		return ValueMut.createBigDecimal(new BigDecimal(big));
 	}
