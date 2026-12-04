@@ -127,10 +127,7 @@ class ValueClassConverter<T> {
 			// typed fields of those kinds accept the string form.
 			if (type == BigDecimal.class || type == BigInteger.class) {
 				final String text = value.getString();
-				if (text.length() > MAX_NUMBER_TEXT) {
-					throw new SurrealException(
-							"The string of " + text.length() + " characters is too long for a number");
-				}
+				checkNumberText(text, type);
 				final BigDecimal decimal;
 				try {
 					decimal = new BigDecimal(text);
@@ -191,6 +188,12 @@ class ValueClassConverter<T> {
 		if (value.isDouble()) {
 			final double d = value.getDouble();
 			if (type == Float.TYPE || type == Float.class) {
+				// NaN and the infinities pass through; a finite value beyond the float range
+				// would become an infinity.
+				if (!Double.isNaN(d) && !Double.isInfinite(d) && Math.abs(d) > Float.MAX_VALUE) {
+					throw new SurrealException(
+							"Value " + d + " does not fit in " + type.getName() + "; use a field of type double");
+				}
 				return (float) d;
 			}
 			return d;
@@ -230,7 +233,12 @@ class ValueClassConverter<T> {
 			// A u64 above Long.MAX_VALUE must not wrap into a negative long.
 			final BigInteger big = value.getBigInteger();
 			if (type == Float.TYPE || type == Float.class) {
-				return big.floatValue();
+				final float f = big.floatValue();
+				if (Float.isInfinite(f)) {
+					throw new SurrealException(
+							"Value " + big + " does not fit in " + type.getName() + "; use a field of type double");
+				}
+				return f;
 			}
 			if (type == Double.TYPE || type == Double.class) {
 				return big.doubleValue();
@@ -302,9 +310,42 @@ class ValueClassConverter<T> {
 		return convertSingleValue(value);
 	}
 
-	// The longest text read as a number: the digits, the scale and a sign of the
-	// engine's limits
-	private static final int MAX_NUMBER_TEXT = 3 * ValueMut.BIGDECIMAL_MAX_DIGITS;
+	// The room, beyond the digits, for a sign, a decimal point and an exponent such
+	// as E+147455.
+	private static final int NUMBER_TEXT_SLACK = 32;
+
+	// Refuses a string that cannot be a number within the engine's limits before
+	// BigDecimal parses it: parsing takes time quadratic in the number of digits
+	// (seconds for a few hundred thousand). A cheap scan counts the significant
+	// digits, and the length is bounded by the digits the engine accepts plus a
+	// little room for the sign, the point and the exponent.
+	private static void checkNumberText(final String text, final Class<?> type) {
+		final int max = ValueMut.BIGDECIMAL_MAX_DIGITS;
+		final int length = text.length();
+		if (length > max + NUMBER_TEXT_SLACK) {
+			throw new SurrealException("The string of " + length + " characters is too long for a number: the engine "
+					+ "accepts at most " + max + " digits, so it does not fit in " + type.getName());
+		}
+		int digits = 0;
+		boolean leading = true;
+		for (int i = 0; i < length; i++) {
+			final char c = text.charAt(i);
+			if (c == 'e' || c == 'E') {
+				break;
+			}
+			if (c >= '0' && c <= '9') {
+				if (leading && c == '0') {
+					continue;
+				}
+				leading = false;
+				digits++;
+			}
+		}
+		if (digits > max) {
+			throw new SurrealException("The string has " + digits + " digits, more than the " + max
+					+ " the engine accepts, so it does not fit in " + type.getName());
+		}
+	}
 
 	private static String abbreviate(final String text) {
 		return text.length() <= 60 ? text : text.substring(0, 40) + "... (" + text.length() + " characters)";
@@ -375,8 +416,18 @@ class ValueClassConverter<T> {
 				final byte[] bytes = new byte[list.size()];
 				for (int i = 0; i < list.size(); i++) {
 					final java.lang.Object e = list.get(i);
-					if (e instanceof Number) {
-						bytes[i] = ((Number) e).byteValue();
+					if (e instanceof Long || e instanceof Integer || e instanceof Short || e instanceof Byte) {
+						// The write side stores each byte as 0..255, so that range is read back
+						// (200 is the byte -56), as is a signed -128..127.
+						final long b = ((Number) e).longValue();
+						if (b < Byte.MIN_VALUE || b > 255) {
+							throw new SurrealException("Element " + i + " of the byte array is " + b
+									+ ", which is not a byte (it must be from -128 to 255)");
+						}
+						bytes[i] = (byte) b;
+					} else if (e instanceof Number) {
+						throw new SurrealException("Element " + i + " of the byte array is " + e
+								+ ", which is not a byte (it must be a whole number from -128 to 255)");
 					} else {
 						throw new SurrealException(
 								"Cannot convert " + (e == null ? "null" : e.getClass()) + " to byte");

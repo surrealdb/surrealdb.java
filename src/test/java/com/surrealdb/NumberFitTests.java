@@ -1,14 +1,21 @@
 package com.surrealdb;
 
 import java.math.BigInteger;
+import java.time.Duration;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 import static com.surrealdb.SizedNumberTests.failsFast;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
+import com.surrealdb.pojos.ByteData;
 import com.surrealdb.pojos.DecimalHolder;
 import com.surrealdb.pojos.SizedNumbers;
 
@@ -93,6 +100,90 @@ public class NumberFitTests {
 			// 10^147454)
 			final SizedNumbers ok = eval(surreal, "{ bigInteger: '1E+147454' }").get(SizedNumbers.class);
 			assertEquals(BigInteger.TEN.pow(147_454), ok.bigInteger);
+		}
+	}
+
+	private static Value textValue(final Surreal surreal, final String field, final char digit, final int count) {
+		final char[] digits = new char[count];
+		java.util.Arrays.fill(digits, digit);
+		return surreal.query("RETURN { " + field + ": $v }",
+				Collections.singletonMap("v", ValueMut.createString(new String(digits)))).take(0);
+	}
+
+	@Test
+	void longDigitStringsAreRefusedBeforeTheyAreParsed() {
+		try (final Surreal surreal = connect()) {
+			// 442,000 digits used to take seconds to parse before being refused
+			final Value asDecimal = textValue(surreal, "value", '7', 442_000);
+			final Value asBigInteger = textValue(surreal, "bigInteger", '7', 442_000);
+			for (final Executable read : new Executable[]{() -> asDecimal.get(DecimalHolder.class),
+					() -> asBigInteger.get(SizedNumbers.class)}) {
+				assertTimeoutPreemptively(Duration.ofMillis(250), () -> {
+					assertThrows(SurrealException.class, read);
+				});
+			}
+			// One digit more than the engine accepts is refused as well...
+			final Value tooMany = textValue(surreal, "value", '7', 147_456);
+			final SurrealException e = assertThrows(SurrealException.class, () -> tooMany.get(DecimalHolder.class));
+			assertTrue(e.getMessage().contains("147455"), e.getMessage());
+			// ...while the longest accepted string still parses
+			final DecimalHolder ok = textValue(surreal, "value", '9', 147_455).get(DecimalHolder.class);
+			assertEquals(147_455, ok.value.precision());
+			final SizedNumbers okInteger = textValue(surreal, "bigInteger", '9', 147_455).get(SizedNumbers.class);
+			assertEquals(147_455, okInteger.bigInteger.toString().length());
+		}
+	}
+
+	@Test
+	void aDoubleBeyondTheFloatRangeThrows() {
+		try (final Surreal surreal = connect()) {
+			final double[] over = {3.5e38, -3.5e38, 1e300, -1e300, Double.MAX_VALUE,
+					Math.nextUp((double) Float.MAX_VALUE)};
+			for (final double d : over) {
+				final Value v = surreal.query("RETURN { floatPrimitive: $v, floatObject: $v }",
+						Collections.singletonMap("v", ValueMut.createDouble(d))).take(0);
+				final SurrealException e = assertThrows(SurrealException.class, () -> v.get(SizedNumbers.class),
+						Double.toString(d));
+				assertTrue(e.getMessage().toLowerCase().contains("float"), e.getMessage());
+			}
+			// The largest float, the infinities and NaN pass through, and a double field
+			// takes everything
+			final Map<String, ValueMut> vars = new HashMap<>();
+			vars.put("v", ValueMut.createDouble(Float.MAX_VALUE));
+			vars.put("w", ValueMut.createDouble(1e300));
+			final SizedNumbers max = surreal
+					.query("RETURN { floatPrimitive: $v, floatObject: $v, doublePrimitive: $w }", vars).take(0)
+					.get(SizedNumbers.class);
+			assertEquals(Float.MAX_VALUE, max.floatPrimitive);
+			assertEquals(1e300, max.doublePrimitive);
+			final SizedNumbers inf = eval(surreal, "{ floatPrimitive: <float> 'inf', floatObject: <float> '-inf' }")
+					.get(SizedNumbers.class);
+			assertEquals(Float.POSITIVE_INFINITY, inf.floatPrimitive);
+			assertEquals(Float.NEGATIVE_INFINITY, inf.floatObject);
+			assertTrue(Float
+					.isNaN(eval(surreal, "{ floatPrimitive: <float> 'NaN' }").get(SizedNumbers.class).floatPrimitive));
+			// Integers cannot overflow a float: even u64::MAX is far below its range
+			assertEquals(1.8446744e19f, eval(surreal, "{ floatPrimitive: 18446744073709551615u64 }")
+					.get(SizedNumbers.class).floatPrimitive);
+		}
+	}
+
+	@Test
+	void byteArrayElementsAreReadAsUnsignedOrSignedBytes() {
+		try (final Surreal surreal = connect()) {
+			// The write side stores each byte as 0..255, so that range is read back
+			assertArrayEquals(new byte[]{0, 1, 127, -128, -56, -1},
+					eval(surreal, "{ data: [0, 1, 127, 128, 200, 255] }").get(ByteData.class).data);
+			assertArrayEquals(new byte[]{-128, -1, 5},
+					eval(surreal, "{ data: [-128, -1, 5] }").get(ByteData.class).data);
+			for (final String bad : new String[]{"[300]", "[256]", "[-129]", "[1, 2, 1000000]", "[1.5]"}) {
+				final Value v = eval(surreal, "{ data: " + bad + " }");
+				assertThrows(SurrealException.class, () -> v.get(ByteData.class), bad);
+			}
+			// A byte[] round trips through the write side
+			final ByteData in = new ByteData();
+			in.data = new byte[]{-128, -1, 0, 1, 127};
+			assertEquals(in, surreal.create(ByteData.class, new RecordId("byte_data_fit", 1L), in));
 		}
 	}
 }
