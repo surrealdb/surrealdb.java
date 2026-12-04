@@ -256,7 +256,7 @@ public class TemporalTests {
 		assertEquals(new Interval(0, 0, 120_000_000L), Interval.parse("PT2M"));
 		for (final String junk : new String[]{"", "P", "PT", "P1DT", "1M", "p1m", "P1W", "P+1M", "P1.5M", "P1S", "PT1D",
 				"P1M1Y", "PT1.1234567S", "PT1.S", "P1M ", " P1M", "P99999999999M", "PT9223372036854775807H", "nonsense",
-				"1 month"}) {
+				"1 month", "P12345678901234567890D"}) {
 			assertThrows(IllegalArgumentException.class, () -> Interval.parse(junk), "'" + junk + "'");
 		}
 		assertThrows(IllegalArgumentException.class, () -> Interval.parse(null));

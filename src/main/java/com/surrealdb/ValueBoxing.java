@@ -50,9 +50,11 @@ final class ValueBoxing {
 
 	/**
 	 * A BigInteger that fits a long is written as an int, like every other Java
-	 * integer type. A larger one is written as a decimal when it fits one (up to 96
-	 * bits) and as a bigdecimal otherwise, which needs SurrealDB 4.0; the exact
-	 * value is kept either way.
+	 * integer type. A larger one is written as a decimal, which holds up to 96
+	 * bits.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value needs more than 96 bits
 	 */
 	static ValueMut boxBigInteger(BigInteger big) {
 		if (big.bitLength() <= 63) {
@@ -79,6 +81,11 @@ final class ValueBoxing {
 	static ValueMut box(java.lang.Object e) {
 		if (e == null) {
 			return ValueMut.createNull();
+		}
+		if (e instanceof ValueMut) {
+			// Copied: the array takes ownership of its elements, and the caller keeps its
+			// own.
+			return ((ValueMut) e).copy();
 		}
 		if (e instanceof String) {
 			return ValueMut.createString((String) e);

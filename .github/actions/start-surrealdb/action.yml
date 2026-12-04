@@ -14,6 +14,13 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Refuse an unsupported runner
+      if: runner.os != 'Linux' && runner.os != 'macOS'
+      shell: bash
+      run: |
+        echo "::error::start-surrealdb supports Linux and macOS runners, not ${RUNNER_OS}"
+        exit 1
+
     - name: Start SurrealDB (Docker)
       if: runner.os == 'Linux'
       shell: bash

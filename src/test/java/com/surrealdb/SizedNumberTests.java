@@ -130,62 +130,89 @@ public class SizedNumberTests {
 			"-123456789012345678901234567890123456789.5", "0.12345678901234567890123456789012",
 			"1.00000000000000000000000000000000000001"};
 
+	// Values that do not fit a decimal. The last two are short to write but have a
+	// hundred million digits, so they must be handled without writing those out.
+	private static final String[] BEYOND_DECIMAL = {"1267650600228229401496703205376",
+			"-1267650600228229401496703205376", BIG_DECIMALS[0], BIG_DECIMALS[1], BIG_DECIMALS[2], BIG_DECIMALS[3],
+			"79228162514264337593543950336", "1E+40", "0.3333333333333333333333333333333333", "1E+100000000",
+			"1E-100000000"};
+
 	@Test
-	void decimalsBeyondRustDecimalAreWrittenAsBigdecimal() {
+	void bigDecimalIsWrittenAsDecimalOrRefused() {
 		try (final Surreal surreal = connect()) {
-			decimalsAreWrittenExactly(surreal, false);
+			// A 96-bit mantissa and a scale of 28 fit. Trailing zeros beyond scale 28 and
+			// negative scales are normalised, and zero fits whatever its scale.
+			for (final String text : new String[]{"79228162514264337593543950335", "0.1234567890123456789012345678",
+					"1.5000000000000000000000000000000", "1E+3", "0E+100000000", "0E-100000000"}) {
+				final BigDecimal in = new BigDecimal(text);
+				final Value v = surreal.query("RETURN [type::of($v), $v]",
+						Collections.singletonMap("v", ValueMut.createBigDecimal(in))).take(0);
+				assertEquals("decimal", v.getArray().get(0).getString(), text);
+				assertEquals(0, in.compareTo(v.getArray().get(1).getBigDecimal()), text);
+			}
+			// Anything else is refused: never rounded, never written as another kind.
+			for (final String text : BEYOND_DECIMAL) {
+				final BigDecimal in = new BigDecimal(text);
+				assertThrows(IllegalArgumentException.class, () -> ValueMut.createBigDecimal(in), text);
+			}
+			// A BigInteger is a decimal beyond a long, so it has the same limit of 96 bits.
+			assertThrows(IllegalArgumentException.class,
+					() -> surreal.query("RETURN $v", Collections.singletonMap("v", BigInteger.ONE.shiftLeft(100))));
+			final DecimalHolder holder = new DecimalHolder();
+			holder.value = new BigDecimal(BIG_DECIMALS[0]);
+			assertThrows(IllegalArgumentException.class,
+					() -> surreal.create(DecimalHolder.class, new RecordId("decimal_holder", 1L), holder));
+		}
+	}
+
+	@Test
+	void arbitraryPrecisionDecimalIsWrittenAsBigdecimal() {
+		try (final Surreal surreal = connect()) {
+			arbitraryPrecisionDecimalsAreWrittenExactly(surreal, false);
 		}
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"ws", "http"})
-	void decimalsBeyondRustDecimalAreWrittenAsBigdecimalRemote(final String protocol) {
+	void arbitraryPrecisionDecimalIsWrittenAsBigdecimalRemote(final String protocol) {
 		final String url = protocol.equals("ws") ? TestServer.WS_URL : TestServer.HTTP_URL;
 		try (final Surreal surreal = TestServer.connect(url)) {
 			Assumptions.assumeTrue(Surreal.atLeast(surreal.version(), 4, 0), "bigdecimal needs server 4.0+");
-			decimalsAreWrittenExactly(surreal, true);
+			arbitraryPrecisionDecimalsAreWrittenExactly(surreal, true);
 		}
 	}
 
-	private static void decimalsAreWrittenExactly(final Surreal surreal, final boolean remote) {
-		final BigInteger twoPow100 = BigInteger.ONE.shiftLeft(100);
-		final java.lang.Object[][] cases = {{new BigDecimal(twoPow100), "bigdecimal"},
-				{new BigDecimal(twoPow100.negate()), "bigdecimal"}, {new BigDecimal(BIG_DECIMALS[0]), "bigdecimal"},
-				{new BigDecimal(BIG_DECIMALS[1]), "bigdecimal"}, {new BigDecimal(BIG_DECIMALS[2]), "bigdecimal"},
-				{new BigDecimal(BIG_DECIMALS[3]), "bigdecimal"},
-				// 96-bit mantissa, scale 28: still a decimal
-				{new BigDecimal("79228162514264337593543950335"), "decimal"},
-				{new BigDecimal("0.1234567890123456789012345678"), "decimal"},
-				{new BigDecimal("79228162514264337593543950336"), "bigdecimal"},
-				// trailing zeros beyond scale 28 and negative scales are normalised, so still a
-				// decimal
-				{new BigDecimal("1.5000000000000000000000000000000"), "decimal"}, {new BigDecimal("1E+3"), "decimal"},
-				{new BigDecimal("1E+40"), "bigdecimal"}};
-		for (final java.lang.Object[] c : cases) {
-			final BigDecimal in = (BigDecimal) c[0];
-			final Value v = surreal
-					.query("RETURN [type::of($v), $v]", Collections.singletonMap("v", ValueMut.createBigDecimal(in)))
-					.take(0);
-			// A remote server receives a bound bigdecimal as a string, so the kind is lost
-			// (the digits are not) and a cast restores it.
-			final String expected = remote && c[1].equals("bigdecimal") ? "string" : (String) c[1];
-			assertEquals(expected, v.getArray().get(0).getString(), in.toPlainString());
-			if (remote && c[1].equals("bigdecimal")) {
-				assertEquals(in.toPlainString(), v.getArray().get(1).getString(), in.toPlainString());
+	private static void arbitraryPrecisionDecimalsAreWrittenExactly(final Surreal surreal, final boolean remote) {
+		// Always a bigdecimal, also for a value that would fit a decimal.
+		for (final String text : new String[]{"1.5", "1E+3", BEYOND_DECIMAL[0], BEYOND_DECIMAL[1], BIG_DECIMALS[0],
+				BIG_DECIMALS[1], BIG_DECIMALS[2], BIG_DECIMALS[3], "79228162514264337593543950336", "1E+40",
+				"0.3333333333333333333333333333333333"}) {
+			final BigDecimal in = new BigDecimal(text);
+			final Value v = surreal.query("RETURN [type::of($v), $v]",
+					Collections.singletonMap("v", ValueMut.createArbitraryPrecisionDecimal(in))).take(0);
+			if (remote) {
+				// A remote connection sends a bound bigdecimal as a decimal when it fits one
+				// and
+				// as a string otherwise, so the kind is lost (the digits are not) and a cast
+				// restores it.
+				final boolean fitsDecimal = text.equals("1.5") || text.equals("1E+3");
+				assertEquals(fitsDecimal ? "decimal" : "string", v.getArray().get(0).getString(), text);
+				if (!fitsDecimal) {
+					assertEquals(in.toPlainString(), v.getArray().get(1).getString(), text);
+				}
 				final Value cast = surreal.query("RETURN [type::of(<bigdecimal> $v), <bigdecimal> $v]",
-						Collections.singletonMap("v", ValueMut.createBigDecimal(in))).take(0);
-				assertEquals("bigdecimal", cast.getArray().get(0).getString(), in.toPlainString());
-				assertEquals(0, in.compareTo(cast.getArray().get(1).getBigDecimal()), in.toPlainString());
+						Collections.singletonMap("v", ValueMut.createArbitraryPrecisionDecimal(in))).take(0);
+				assertEquals("bigdecimal", cast.getArray().get(0).getString(), text);
+				assertEquals(0, in.compareTo(cast.getArray().get(1).getBigDecimal()), text);
 				continue;
 			}
-			assertEquals(0, in.compareTo(v.getArray().get(1).getBigDecimal()), in.toPlainString());
-			// Through a BigInteger and through a POJO-style bound variable as well
-			if (in.scale() <= 0 && in.abs().compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) {
-				final Value b = surreal
-						.query("RETURN [type::of($v), $v]", Collections.singletonMap("v", in.toBigIntegerExact()))
-						.take(0);
-				assertEquals(expected, b.getArray().get(0).getString(), in.toPlainString());
-			}
+			assertEquals("bigdecimal", v.getArray().get(0).getString(), text);
+			assertEquals(0, in.compareTo(v.getArray().get(1).getBigDecimal()), text);
+		}
+		// Beyond the digits SurrealDB allows, refused without writing the digits out.
+		for (final String text : new String[]{"1E+100000000", "1E-100000000"}) {
+			assertThrows(SurrealException.class, () -> ValueMut.createArbitraryPrecisionDecimal(new BigDecimal(text)),
+					text);
 		}
 	}
 
@@ -206,30 +233,34 @@ public class SizedNumberTests {
 				final Value b = eval(surreal, "{ bigInteger: " + bad + " }");
 				assertThrows(SurrealException.class, () -> b.get(SizedNumbers.class), bad);
 			}
-			final Value fraction = eval(surreal, "{ bigInteger: '1.5' }");
-			assertThrows(SurrealException.class, () -> fraction.get(SizedNumbers.class));
+			assertEquals(BigInteger.TEN.pow(30),
+					eval(surreal, "{ bigInteger: '1E+30' }").get(SizedNumbers.class).bigInteger);
+			// The last two have a hundred million digits or zeros: refused without writing
+			// them out.
+			for (final String bad : new String[]{"'1.5'", "'1E+100000000'", "'1E-100000000'"}) {
+				final Value b = eval(surreal, "{ bigInteger: " + bad + " }");
+				assertThrows(SurrealException.class, () -> b.get(SizedNumbers.class), bad);
+			}
 		}
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"ws", "http"})
-	void bigDecimalFieldRoundTripsRemote(final String protocol) {
+	void bigDecimalFieldReadsABoundBigdecimalRemote(final String protocol) {
 		final String url = protocol.equals("ws") ? TestServer.WS_URL : TestServer.HTTP_URL;
 		try (final Surreal surreal = TestServer.connect(url)) {
 			Assumptions.assumeTrue(Surreal.atLeast(surreal.version(), 4, 0), "bigdecimal needs server 4.0+");
 			long id = 0;
 			for (final String text : BIG_DECIMALS) {
-				final DecimalHolder in = new DecimalHolder();
-				in.value = new BigDecimal(text);
+				final BigDecimal in = new BigDecimal(text);
 				id++;
 				// The server stores the bound bigdecimal as a string; the typed field reads it
 				// back
-				final DecimalHolder created = surreal.create(DecimalHolder.class, new RecordId("decimal_remote", id),
-						in);
-				assertEquals(in.value, created.value, text);
+				surreal.query("CREATE decimal_remote:" + id + " SET value = $v",
+						Collections.singletonMap("v", ValueMut.createArbitraryPrecisionDecimal(in)));
 				final DecimalHolder selected = surreal.query("SELECT * FROM ONLY decimal_remote:" + id).take(0)
 						.get(DecimalHolder.class);
-				assertEquals(in.value, selected.value, text);
+				assertEquals(in, selected.value, text);
 			}
 		}
 	}
@@ -376,6 +407,30 @@ public class SizedNumberTests {
 	}
 
 	@Test
+	void pojoIntegerFieldsRejectValuesOutOfRange() {
+		try (final Surreal surreal = connect()) {
+			// A cast would wrap these: 65535u16 into a short would read as -1.
+			for (final String field : new String[]{"bytePrimitive: 200u8", "byteObject: 300", "bytePrimitive: -129",
+					"shortPrimitive: 65535u16", "shortObject: -32769", "intPrimitive: 4294967295u32",
+					"intObject: 2147483648"}) {
+				final Value v = eval(surreal, "{ " + field + " }");
+				final SurrealException e = assertThrows(SurrealException.class, () -> v.get(SizedNumbers.class), field);
+				assertTrue(e.getMessage().contains("does not fit"), e.getMessage());
+			}
+			final SizedNumbers limits = eval(surreal,
+					"{ bytePrimitive: 127, byteObject: -128, shortPrimitive: 32767,"
+							+ " shortObject: -32768, intPrimitive: 2147483647, intObject: -2147483648 }")
+					.get(SizedNumbers.class);
+			assertEquals(Byte.MAX_VALUE, limits.bytePrimitive);
+			assertEquals(Byte.valueOf(Byte.MIN_VALUE), limits.byteObject);
+			assertEquals(Short.MAX_VALUE, limits.shortPrimitive);
+			assertEquals(Short.valueOf(Short.MIN_VALUE), limits.shortObject);
+			assertEquals(Integer.MAX_VALUE, limits.intPrimitive);
+			assertEquals(Integer.valueOf(Integer.MIN_VALUE), limits.intObject);
+		}
+	}
+
+	@Test
 	void pojoLongFieldRejectsU64AboveLongMax() {
 		try (final Surreal surreal = connect()) {
 			final Value v = eval(surreal, "{ longPrimitive: 18446744073709551615u64 }");
@@ -387,7 +442,7 @@ public class SizedNumberTests {
 	@Test
 	void pojoBigIntegerFieldReadsAnIntegralDecimal() {
 		try (final Surreal surreal = connect()) {
-			// A u64 above Long.MAX_VALUE arrives as a decimal from servers that widen it.
+			// A remote connection sends a u64 above Long.MAX_VALUE as a decimal.
 			final SizedNumbers big = eval(surreal, "{ bigInteger: <decimal> \"18446744073709551615\" }")
 					.get(SizedNumbers.class);
 			assertEquals(U64_MAX, big.bigInteger);
@@ -459,6 +514,23 @@ public class SizedNumberTests {
 					.take(0);
 			assertEquals("int", viaList.getArray().get(0).getString());
 			assertEquals("decimal", viaList.getArray().get(1).getString());
+		}
+	}
+
+	@Test
+	void arraysAndIdsAcceptSizedNumbers() {
+		try (final Surreal surreal = connect()) {
+			final ValueMut u8 = ValueMut.createU8(200);
+			final java.util.Map<String, java.lang.Object> vars = new java.util.HashMap<>();
+			vars.put("a", Array.of(u8, ValueMut.createF32(1.5f)));
+			vars.put("id", Id.from(u8));
+			final Value types = surreal.query("RETURN [type::of($a[0]), type::of($a[1]), type::of($id[0])]", vars)
+					.take(0);
+			assertEquals("u8", types.getArray().get(0).getString());
+			assertEquals("f32", types.getArray().get(1).getString());
+			assertEquals("u8", types.getArray().get(2).getString());
+			// The element was copied, so the caller's value is still usable.
+			assertEquals("u8", typeOf(surreal, u8));
 		}
 	}
 

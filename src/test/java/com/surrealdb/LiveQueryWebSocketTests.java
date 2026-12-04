@@ -42,8 +42,8 @@ import com.surrealdb.signin.RootCredential;
  * <p>
  * These tests require a SurrealDB server running at {@code SURREALDB_URL} (see
  * {@link TestServer}) with a root user named {@code root}/{@code root}. CI
- * provides one via {@code surrealdb/setup-surreal} which starts SurrealDB with
- * {@code -u root -p root --unauthenticated --allow-all}. Locally, run:
+ * provides one via the {@code start-surrealdb} action, which starts SurrealDB
+ * with {@code -u root -p root --unauthenticated --allow-all}. Locally, run:
  *
  * <pre>{@code
  * surreal start -u root -p root --unauthenticated --allow-all --bind 127.0.0.1:8000 memory

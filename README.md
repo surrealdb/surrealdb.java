@@ -44,7 +44,7 @@ View the SDK documentation [here](https://surrealdb.com/docs/integration/librari
 - Simple API: [see docs](https://surrealdb.com/docs/integration/libraries/java).
 - Support of 'memory' (embedded SurrealDB).
 - Support of remote connection to SurrealDB. The 3.x driver is built on SurrealDB 4.0 and works with 4.0.x servers; it is also tested against servers 3.1, 3.2 and 3.3. Stay on the 2.x driver line if you need the SurrealDB 3.x embedded engine or RocksDB.
-- Embedded persistence with `surrealkv://`. The embedded RocksDB engine (`rocksdb://`) of driver 2.2.0 is not available, because SurrealDB 4.0 does not ship it.
+- Embedded persistence with `surrealkv://`. The embedded RocksDB engine of driver 2.2.0 is not available, because SurrealDB 4.0 does not ship it: `rocksdb://` is now a deprecated name for `surrealkv://`. A database directory written by driver 2.x does not open; export it with driver 2.2.0 and import it again (see "Migrating from 2.x" in the [CHANGELOG](CHANGELOG.md)).
 - Mutable POJOs (Java 8+) and immutable `record` classes (JDK 16+) for `create` / `select`.
 - All geometry types (Point, LineString, Polygon, their multi-variants, and GeometryCollection) for reading and writing.
 - Sized number kinds (`i8` ... `u64`, `f16`, `f32`) for reading and writing against SurrealDB 4.0.
@@ -243,10 +243,28 @@ Reading: `isLong()`/`getLong()` work for every integer kind whose value fits a `
 is never reported as a long (it would wrap); use `isBigInteger()`/`getBigInteger()`.
 `getNumberType()` returns the exact kind as a `NumberType`.
 
+POJO and record fields accept every integer kind whose value fits the field. A value outside the
+range of a `byte`, `short` or `int` field throws a `SurrealException`, so give an unsigned kind a
+Java type that holds all of its values:
+
+| SurrealDB | Smallest Java field type that holds every value |
+|-----------|-------------------------------------------------|
+| `u8`      | `short`                                         |
+| `u16`     | `int`                                           |
+| `u32`     | `long`                                          |
+| `u64`     | `java.math.BigInteger`                          |
+
 Writing: Java `byte`, `short`, `int`, `long`, `float` and `double` still map to `int` and `float`,
 so existing schemas and 3.x servers behave as before. Opt in to a sized kind explicitly with
 `ValueMut.createI8`, `createU8`, `createI16`, `createU16`, `createI32`, `createU32`, `createU64`,
-`createF16` and `createF32`.
+`createF16` and `createF32`. `Array.of` and `Id.from` accept the values these factories return.
+
+A `BigDecimal` is always written as a `decimal` (a 96-bit mantissa and a scale of at most 28), and
+a `BigInteger` as an `int` when it fits a `long` and as a `decimal` otherwise. A value that does not
+fit a `decimal` throws an `IllegalArgumentException`; it is never rounded. Round it first, or write
+the arbitrary-precision `bigdecimal` kind with `ValueMut.createArbitraryPrecisionDecimal`. Over a
+remote connection a bound `bigdecimal` reaches the server as a `decimal` when it fits one and as a
+string otherwise, so cast it in the query with `<bigdecimal> $name`.
 
 Results keep their kind on the embedded engine and over a remote connection to a 4.0 server. Values
 you send are different: the embedded engine keeps the kind of a bound `ValueMut`, but a remote

@@ -43,8 +43,10 @@ public final class Interval {
 		return new Interval(months, days, micros);
 	}
 
+	// No part needs more than the 19 digits of a long, and the bound keeps a long
+	// run of digits from being parsed at all.
 	private static final java.util.regex.Pattern ISO = java.util.regex.Pattern.compile(
-			"P(?:(-?\\d+)Y)?(?:(-?\\d+)M)?(?:(-?\\d+)D)?(?:T(?:(-?\\d+)H)?(?:(-?\\d+)M)?(?:(-?)(\\d+)(?:\\.(\\d{1,6}))?S)?)?");
+			"P(?:(-?\\d{1,19})Y)?(?:(-?\\d{1,19})M)?(?:(-?\\d{1,19})D)?(?:T(?:(-?\\d{1,19})H)?(?:(-?\\d{1,19})M)?(?:(-?)(\\d{1,19})(?:\\.(\\d{1,6}))?S)?)?");
 
 	/**
 	 * Parses the ISO 8601 text of {@link #toString()}, which is also what SurrealDB

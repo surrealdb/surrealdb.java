@@ -250,34 +250,59 @@ public class ValueMut extends Native {
 		return new ValueMut(newF16(f));
 	}
 
-	// The largest scale and mantissa size of the fixed-precision decimal kind.
+	// The largest scale, mantissa size and digit count of the fixed-precision
+	// decimal kind (2^96 has 29 digits).
 	private static final int DECIMAL_MAX_SCALE = 28;
 	private static final int DECIMAL_MAX_BITS = 96;
+	private static final int DECIMAL_MAX_DIGITS = 29;
 
 	/**
-	 * Creates a decimal number. The exact value is always kept: it is written as
-	 * <code>decimal</code> (a mantissa of up to 96 bits and a scale of up to 28)
-	 * when it fits, and as <code>bigdecimal</code> (arbitrary precision) otherwise.
-	 * The <code>bigdecimal</code> kind needs SurrealDB 4.0. Over a remote
-	 * connection a bound <code>bigdecimal</code> reaches the server as a string
-	 * (the digits are exact): cast it with <code>&lt;bigdecimal&gt; $name</code> in
-	 * the query, or store it in a <code>TYPE bigdecimal</code> field.
+	 * Creates a <code>decimal</code>: a mantissa of up to 96 bits and a scale of 0
+	 * to 28. A {@link BigDecimal} is always written as this kind, on every server
+	 * version, and the value is never rounded.
+	 *
+	 * @throws IllegalArgumentException
+	 *             if the value does not fit a <code>decimal</code>. Round it first
+	 *             (for example with {@link BigDecimal#round(java.math.MathContext)}
+	 *             to 28 digits), or write a <code>bigdecimal</code> with
+	 *             {@link #createArbitraryPrecisionDecimal(BigDecimal)}.
 	 */
 	public static ValueMut createBigDecimal(BigDecimal d) {
 		BigDecimal n = d;
-		if (n.scale() < 0) {
+		if (n.scale() < 0 || n.scale() > DECIMAL_MAX_SCALE) {
+			n = n.stripTrailingZeros();
+		}
+		// Counted before setScale(0) writes the digits out: 1E+100000000 has a hundred
+		// million of them.
+		final boolean integerDigitsFit = (long) n.precision() - n.scale() <= DECIMAL_MAX_DIGITS;
+		if (integerDigitsFit && n.scale() < 0) {
 			n = n.setScale(0);
 		}
-		if (n.scale() > DECIMAL_MAX_SCALE) {
-			n = n.stripTrailingZeros();
-			if (n.scale() < 0) {
-				n = n.setScale(0);
-			}
+		if (!integerDigitsFit || n.scale() > DECIMAL_MAX_SCALE
+				|| n.unscaledValue().abs().bitLength() > DECIMAL_MAX_BITS) {
+			throw new IllegalArgumentException("The value " + d
+					+ " does not fit a decimal (a 96-bit mantissa and at most 28 fractional digits): round it,"
+					+ " or write a bigdecimal with ValueMut.createArbitraryPrecisionDecimal");
 		}
-		if (n.scale() <= DECIMAL_MAX_SCALE && n.unscaledValue().abs().bitLength() <= DECIMAL_MAX_BITS) {
-			return new ValueMut(newDecimal(n.toPlainString()));
-		}
-		return new ValueMut(newBigDecimal(n.toPlainString()));
+		return new ValueMut(newDecimal(n.toPlainString()));
+	}
+
+	/**
+	 * Creates a <code>bigdecimal</code>, the arbitrary-precision decimal kind,
+	 * which keeps every digit of the value. Needs SurrealDB 4.0. A
+	 * <code>TYPE decimal</code> field does not accept it. Over a remote connection
+	 * a bound <code>bigdecimal</code> reaches the server as a <code>decimal</code>
+	 * when it fits one and as a string otherwise (the digits are exact): cast it
+	 * with <code>&lt;bigdecimal&gt; $name</code> in the query, or store it in a
+	 * <code>TYPE bigdecimal</code> field.
+	 *
+	 * @throws SurrealException
+	 *             if the value has more than the 147455 digits SurrealDB allows
+	 */
+	public static ValueMut createArbitraryPrecisionDecimal(BigDecimal d) {
+		// toString() keeps a large exponent as an exponent, which the engine checks
+		// against its limit without writing the digits out.
+		return new ValueMut(newBigDecimal(d.toString()));
 	}
 
 	/**

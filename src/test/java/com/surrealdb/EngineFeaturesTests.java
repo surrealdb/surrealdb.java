@@ -29,15 +29,30 @@ public class EngineFeaturesTests {
 		// may still be closing the store, which fails the test.
 		final Path dir = Files.createTempDirectory("surrealdb-surrealkv");
 		try {
-			reopen("surrealkv://" + dir.resolve("db").toAbsolutePath());
+			final String url = "surrealkv://" + dir.resolve("db").toAbsolutePath();
+			reopen(url, url);
 		} finally {
 			deleteEventually(dir);
 		}
 	}
 
-	private static void reopen(String url) {
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "SurrealKV fails with \"Access is denied (os error 5)\" on Windows CI")
+	void rocksdbSchemeOpensSurrealKV() throws IOException {
+		// SurrealDB 4.0 has no RocksDB engine and keeps rocksdb:// as a deprecated name
+		// for surrealkv://, so what one scheme writes the other reads.
+		final Path dir = Files.createTempDirectory("surrealdb-rocksdb-scheme");
+		try {
+			final Path db = dir.resolve("db").toAbsolutePath();
+			reopen("rocksdb://" + db, "surrealkv://" + db);
+		} finally {
+			deleteEventually(dir);
+		}
+	}
+
+	private static void reopen(String writeUrl, String url) {
 		try (final Surreal surreal = new Surreal()) {
-			surreal.connect(url).useNs("test_ns").useDb("test_db");
+			surreal.connect(writeUrl).useNs("test_ns").useDb("test_db");
 			surreal.query("CREATE kept:1 SET v = 42");
 		}
 		// close() can return before the embedded engine has released the store's lock,

@@ -134,15 +134,7 @@ class ValueClassConverter<T> {
 					throw new SurrealException(
 							"The string '" + text + "' is not a number, so it does not fit in " + type.getName());
 				}
-				if (type == BigDecimal.class) {
-					return decimal;
-				}
-				try {
-					return decimal.toBigIntegerExact();
-				} catch (ArithmeticException e) {
-					throw new SurrealException(
-							"Value " + text + " is not an integer, so it does not fit in " + type.getName());
-				}
+				return type == BigDecimal.class ? decimal : toBigInteger(decimal);
 			}
 			if (type == Interval.class || type == Period.class) {
 				final String text = value.getString();
@@ -187,7 +179,7 @@ class ValueClassConverter<T> {
 		// Sized numbers (SurrealDB 4.0) are read through the width-agnostic accessors:
 		// every integer kind arrives as a long (or BigInteger above Long.MAX_VALUE) and
 		// every floating-point kind as a double, then is narrowed or widened to the
-		// declared Java type. Narrowing truncates, as it always did for int and short.
+		// declared Java type. An integer outside the range of that type throws.
 		if (value.isDouble()) {
 			final double d = value.getDouble();
 			if (type == Float.TYPE || type == Float.class) {
@@ -198,13 +190,13 @@ class ValueClassConverter<T> {
 		if (value.isLong()) {
 			final long l = value.getLong();
 			if (type == Integer.TYPE || type == Integer.class) {
-				return (int) l;
+				return (int) inRange(l, Integer.MIN_VALUE, Integer.MAX_VALUE, type);
 			}
 			if (type == Short.TYPE || type == Short.class) {
-				return (short) l;
+				return (short) inRange(l, Short.MIN_VALUE, Short.MAX_VALUE, type);
 			}
 			if (type == Byte.TYPE || type == Byte.class) {
-				return (byte) l;
+				return (byte) inRange(l, Byte.MIN_VALUE, Byte.MAX_VALUE, type);
 			}
 			if (type == Float.TYPE || type == Float.class) {
 				return (float) l;
@@ -232,15 +224,9 @@ class ValueClassConverter<T> {
 			throw new SurrealException("Value " + big + " does not fit in " + type.getName());
 		}
 		if (value.isBigDecimal() && type == BigInteger.class) {
-			// A decimal holds a u64 above Long.MAX_VALUE on servers that widen it, and a
+			// A remote connection sends a u64 above Long.MAX_VALUE as a decimal, and a
 			// large BigInteger is written as a decimal. Only an integral value converts.
-			final BigDecimal decimal = value.getBigDecimal();
-			try {
-				return decimal.toBigIntegerExact();
-			} catch (ArithmeticException e) {
-				throw new SurrealException("Value " + decimal.toPlainString()
-						+ " is not an integer, so it does not fit in " + type.getName());
-			}
+			return toBigInteger(value.getBigDecimal());
 		}
 		if (value.isRecordId()) {
 			if (type == Id.class) {
@@ -297,6 +283,40 @@ class ValueClassConverter<T> {
 			return periodOf(value.getInterval());
 		}
 		return convertSingleValue(value);
+	}
+
+	// A cast would wrap a value outside the range into another number: 65535u16
+	// into a short field would read as -1.
+	private static long inRange(final long l, final long min, final long max, final Class<?> type) {
+		if (l < min || l > max) {
+			throw new SurrealException("Value " + l + " does not fit in " + type.getName());
+		}
+		return l;
+	}
+
+	// The most digits a SurrealDB number holds (a bigdecimal).
+	private static final int MAX_DIGITS = 147_455;
+
+	// The integer digits are counted first, because toBigIntegerExact() writes them
+	// all out: the 12 characters of 1E+100000000 are a hundred million digits.
+	private static BigInteger toBigInteger(final BigDecimal decimal) {
+		if (decimal.signum() == 0) {
+			return BigInteger.ZERO;
+		}
+		final long integerDigits = (long) decimal.precision() - decimal.scale();
+		if (integerDigits > MAX_DIGITS) {
+			throw new SurrealException("Value " + decimal + " has more than " + MAX_DIGITS
+					+ " digits, so it does not fit in " + BigInteger.class.getName());
+		}
+		if (integerDigits > 0) {
+			try {
+				return decimal.toBigIntegerExact();
+			} catch (ArithmeticException e) {
+				// It has a fraction: reported below, like a value smaller than 1.
+			}
+		}
+		throw new SurrealException(
+				"Value " + decimal + " is not an integer, so it does not fit in " + BigInteger.class.getName());
 	}
 
 	private static Period periodOf(final Interval interval) {
