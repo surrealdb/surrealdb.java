@@ -148,6 +148,39 @@ public class NumberFitTests {
 	}
 
 	@Test
+	void unicodeDigitsAreCountedLikeAsciiOnes() {
+		try (final Surreal surreal = connect()) {
+			// BigDecimal reads Arabic-Indic digits, so a long run of them is refused as
+			// fast as ASCII ones, and a short run still parses
+			final Value many = textValue(surreal, "value", '٣', 294_900);
+			assertTimeoutPreemptively(Duration.ofMillis(250), () -> {
+				assertThrows(SurrealException.class, () -> many.get(DecimalHolder.class));
+			});
+			assertEquals(0,
+					new BigDecimal(333).compareTo(textValue(surreal, "value", '٣', 3).get(DecimalHolder.class).value));
+		}
+	}
+
+	@Test
+	void byteArrayElementsAreBoundedBeforeAnyExpansion() {
+		try (final Surreal surreal = connect()) {
+			final char[] zeros = new char[100_000];
+			java.util.Arrays.fill(zeros, '0');
+			final String[] bad = {"[<bigdecimal> '1e147000']", "[<bigdecimal> '1e-147000']",
+					"[<bigdecimal> '1." + new String(zeros) + "']", "[<bigdecimal> '-1e147000']"};
+			for (final String element : bad) {
+				final Value v = eval(surreal, "{ data: " + element + " }");
+				assertTimeoutPreemptively(Duration.ofMillis(250), () -> {
+					assertThrows(SurrealException.class, () -> v.get(ByteData.class));
+				});
+			}
+			assertArrayEquals(new byte[]{5, -1, 0},
+					eval(surreal, "{ data: [<bigdecimal> '5.0', <bigdecimal> '2.55e2', <bigdecimal> '0.000'] }")
+							.get(ByteData.class).data);
+		}
+	}
+
+	@Test
 	void aWideBigDecimalReadsBackFromItsPositionalText() {
 		try (final Surreal surreal = connect()) {
 			// The embedded engine prints a bigdecimal positionally, so a scale of 150001

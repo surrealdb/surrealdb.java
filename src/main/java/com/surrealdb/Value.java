@@ -255,6 +255,12 @@ public class Value extends Native implements AutoCloseable {
 		return isBigDecimal(getPtr());
 	}
 
+	// The text of a decimal or bigdecimal, for a caller that checks its size
+	// before parsing it.
+	String bigDecimalText() {
+		return getBigDecimal(getPtr());
+	}
+
 	public BigDecimal getBigDecimal() {
 		return new BigDecimal(getBigDecimal(getPtr()));
 	}

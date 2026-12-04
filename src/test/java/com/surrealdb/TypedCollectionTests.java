@@ -150,6 +150,19 @@ public class TypedCollectionTests {
 	}
 
 	@Test
+	void optionalElementsAndMapValuesHoldTheirType() {
+		try (final Surreal surreal = connect()) {
+			final ElementTypes out = read(surreal,
+					"{ optionalElements: [1, null, 3], optionalMap: { a: 1, b: null } }");
+			assertEquals(Arrays.asList(Optional.of(1L), Optional.<Long>empty(), Optional.of(3L)), out.optionalElements);
+			assertEquals(Optional.of(1L), out.optionalMap.get("a"));
+			assertEquals(Optional.<Long>empty(), out.optionalMap.get("b"));
+			assertThrows(SurrealException.class, () -> read(surreal, "{ optionalElements: [1, 2.5] }"));
+			assertThrows(SurrealException.class, () -> read(surreal, "{ optionalMap: { a: 'x' } }"));
+		}
+	}
+
+	@Test
 	void anElementOfTheWrongTypeIsRefused() {
 		try (final Surreal surreal = connect()) {
 			final String[] bad = {"{ ints: [1, 2.5] }", "{ longs: [1, 2.5, 3dec] }", "{ intMap: { a: 1, b: 2.5 } }",

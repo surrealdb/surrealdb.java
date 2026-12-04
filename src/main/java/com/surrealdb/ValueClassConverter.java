@@ -369,8 +369,9 @@ class ValueClassConverter<T> {
 			if (c == 'e' || c == 'E') {
 				break;
 			}
-			if (c >= '0' && c <= '9') {
-				if (leading && c == '0') {
+			// BigDecimal reads the digits of any script, so they are all counted.
+			if (Character.isDigit(c)) {
+				if (leading && Character.digit(c, 10) == 0) {
 					continue;
 				}
 				leading = false;
@@ -435,6 +436,35 @@ class ValueClassConverter<T> {
 		return interval.toPeriod().normalized();
 	}
 
+	// The elements of a byte[] field, each read without expanding anything: a
+	// number never needs more than a short text to be a byte, so a longer decimal
+	// text (the engine prints 1e147000 in full) is refused before it is parsed.
+	private static byte[] convertBytes(final Value value) {
+		try (final Array array = value.isSet() ? value.getSet() : value.getArray();
+				final ValueIterator elements = elements(array)) {
+			final byte[] bytes = new byte[array.len()];
+			int i = 0;
+			while (elements.hasNext()) {
+				try (final Value element = elements.next()) {
+					final java.lang.Object e;
+					if (element.isBigDecimal()) {
+						final String text = element.bigDecimalText();
+						if (text.length() > 64) {
+							throw new SurrealException("Element " + i + " of the byte array is " + abbreviate(text)
+									+ ", which is not a byte (it must be a whole number from -128 to 255)");
+						}
+						e = new BigDecimal(text);
+					} else {
+						e = convertSingleValue(element);
+					}
+					bytes[i] = byteOf(e, i);
+					i++;
+				}
+			}
+			return bytes;
+		}
+	}
+
 	// An element of a byte[] field. The write side stores each byte as 0..255, so
 	// that range is read back (200 is the byte -56), as is a signed -128..127. A
 	// whole number of any kind is accepted (1.0 and 1dec are 1, as in 2.x); a
@@ -451,8 +481,16 @@ class ValueClassConverter<T> {
 			}
 		} else if (e instanceof BigDecimal) {
 			final BigDecimal decimal = (BigDecimal) e;
-			if (decimal.signum() == 0 || decimal.stripTrailingZeros().scale() <= 0 && decimal.precision() < 20) {
-				whole = decimal;
+			// The magnitude is tested first from the precision and scale alone, so a huge
+			// exponent or a very long run of digits is never expanded or stripped.
+			if (decimal.signum() == 0) {
+				whole = BigDecimal.ZERO;
+			} else {
+				final long integerDigits = (long) decimal.precision() - decimal.scale();
+				if (integerDigits >= 1 && integerDigits <= 3 && decimal.precision() <= 64
+						&& decimal.stripTrailingZeros().scale() <= 0) {
+					whole = decimal;
+				}
 			}
 		} else if (e instanceof BigInteger) {
 			if (((BigInteger) e).bitLength() < 32) {
@@ -477,6 +515,9 @@ class ValueClassConverter<T> {
 		if (Value.class.equals(type)) {
 			return value;
 		}
+		if (type == byte[].class && (value.isArray() || value.isSet())) {
+			return convertBytes(value);
+		}
 		if (value.isArray() || value.isSet()) {
 			// An Optional<List<X>> or Optional<Set<X>> holds the collection: its elements
 			// are typed by the argument of the collection, not by the Optional's.
@@ -489,14 +530,6 @@ class ValueClassConverter<T> {
 			if (collectionType != null && Set.class.isAssignableFrom(collectionType)) {
 				final Set<java.lang.Object> set = newSet(collectionType, list);
 				return optional ? Optional.of(set) : set;
-			}
-			if (type == byte[].class) {
-				final byte[] bytes = new byte[list.size()];
-				for (int i = 0; i < list.size(); i++) {
-					final java.lang.Object e = list.get(i);
-					bytes[i] = byteOf(e, i);
-				}
-				return bytes;
 			}
 			if (Optional.class.equals(type)) {
 				return Optional.of(list);
@@ -517,7 +550,8 @@ class ValueClassConverter<T> {
 							if (entryValue.isObject()) {
 								map.put(mapEntry.getKey(), convertObject(valueType, entryValue));
 							} else {
-								map.put(mapEntry.getKey(), convertScalar(entryValue, valueType));
+								map.put(mapEntry.getKey(),
+										convertScalar(entryValue, valueType, secondTypeArgument(genericType)));
 							}
 						}
 					}
@@ -536,7 +570,7 @@ class ValueClassConverter<T> {
 		// scalar value
 		if (Optional.class.equals(type)) {
 			final Class<?> innerType = firstTypeArgumentRaw(genericType);
-			final java.lang.Object converted = convertScalar(value, innerType);
+			final java.lang.Object converted = convertScalar(value, innerType, firstTypeArgument(genericType));
 			return converted == null ? Optional.empty() : Optional.of(converted);
 		}
 		return convertSingleValueTyped(value, type);
@@ -559,22 +593,34 @@ class ValueClassConverter<T> {
 			}
 			return convertValueToType(value, elementType, elementGenericType);
 		}
-		return convertScalar(value, elementType);
+		return convertScalar(value, elementType, elementGenericType);
 	}
 
 	// A scalar collection element or map value is read as the declared type, so a
 	// List<BigInteger>, Set<LocalDate> or Map<String, BigDecimal> holds those types
 	// whatever form a server stores them in. Without a specific declared type (no
 	// type argument, Object, Value or a type variable) the stored kind decides.
-	private static java.lang.Object convertScalar(final Value value, final Class<?> declared) {
+	private static java.lang.Object convertScalar(final Value value, final Class<?> declared,
+			final Type declaredGeneric) {
 		if (declared == null || declared == java.lang.Object.class || Value.class.equals(declared)) {
 			return convertSingleValue(value);
+		}
+		if (Optional.class.equals(declared)) {
+			// An Optional<X> element or map value holds the element typed by X, and a
+			// null is an empty Optional.
+			final java.lang.Object inner = convertScalar(value, firstTypeArgumentRaw(declaredGeneric),
+					firstTypeArgument(declaredGeneric));
+			return inner == null ? Optional.empty() : Optional.of(inner);
 		}
 		final java.lang.Object converted = convertSingleValueTyped(value, declared);
 		// What the conversion could not turn into the declared type is refused here,
 		// not left to fail later as a ClassCastException when the collection is used.
 		// A supertype (Number, Comparable, Serializable, Temporal...) accepts it.
 		if (converted != null && !MethodType.methodType(declared).wrap().returnType().isInstance(converted)) {
+			// A native wrapper made for the value is not handed on, so it is released.
+			if (converted instanceof Native) {
+				((Native) converted).close();
+			}
 			throw new SurrealException("Cannot read the " + kindOf(value) + " value " + abbreviate(value.toString())
 					+ " as " + declared.getName());
 		}
@@ -648,6 +694,16 @@ class ValueClassConverter<T> {
 
 	private static Class<?> firstTypeArgumentRaw(final Type genericType) {
 		return rawType(firstTypeArgument(genericType));
+	}
+
+	private static Type secondTypeArgument(final Type genericType) {
+		if (genericType instanceof ParameterizedType) {
+			final Type[] args = ((ParameterizedType) genericType).getActualTypeArguments();
+			if (args.length > 1) {
+				return args[1];
+			}
+		}
+		return null;
 	}
 
 	private static Class<?> secondTypeArgumentRaw(final Type genericType) {

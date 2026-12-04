@@ -23,6 +23,8 @@ public class ElementTypes {
 	public List<String> strings;
 	public SortedSet<Long> sorted;
 	public List<Color> colors;
+	public List<Optional<Long>> optionalElements;
+	public Map<String, Optional<Long>> optionalMap;
 	public List<Number> numbers;
 	public List<Comparable<?>> comparables;
 	public List<java.io.Serializable> serializables;
