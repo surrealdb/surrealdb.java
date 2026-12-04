@@ -44,7 +44,7 @@ View the SDK documentation [here](https://surrealdb.com/docs/integration/librari
 - Simple API: [see docs](https://surrealdb.com/docs/integration/libraries/java).
 - Support of 'memory' (embedded SurrealDB).
 - Support of remote connection to SurrealDB. The 3.x driver is built on SurrealDB 4.0 and works with 4.0.x servers; it is also tested against servers 3.1, 3.2 and 3.3. Stay on the 2.x driver line if you need the SurrealDB 3.x embedded engine or RocksDB.
-- Embedded persistence with `surrealkv://`. The embedded RocksDB engine (`rocksdb://`) of driver 2.2.0 is not available, because SurrealDB 4.0 does not ship it.
+- Embedded persistence with `surrealkv://`. SurrealDB 4.0 has no RocksDB engine: `rocksdb://` is a deprecated alias of `surrealkv://` that creates a SurrealKV store on a new directory. Databases written by driver 2.x do not open; see [Migrating an embedded database from driver 2.x](#migrating-an-embedded-database-from-driver-2x).
 - Mutable POJOs (Java 8+) and immutable `record` classes (JDK 16+) for `create` / `select`.
 - All geometry types (Point, LineString, Polygon, their multi-variants, and GeometryCollection) for reading and writing.
 - Sized number kinds (`i8` ... `u64`, `f16`, `f32`) for reading and writing against SurrealDB 4.0.
@@ -232,6 +232,31 @@ try (final Surreal driver = new Surreal()) {
     System.out.println(geom.getLineString());  // [Point2D.Double[...], Point2D.Double[...]]
 }
 ```
+
+### Migrating an embedded database from driver 2.x
+
+A `surrealkv://` or `rocksdb://` directory written by driver 2.x cannot be opened by driver 3.0:
+`connect` throws an `InternalException` and leaves the directory unchanged. The error suggests the
+environment variable `SURREAL_EXPERIMENTAL_UPGRADE_FROM_3X`, which has no effect in the embedded
+SDK. Export the data with driver 2.2.0 and import it with 3.0 instead:
+
+```java
+// With driver 2.2.0
+try (final Surreal old = new Surreal()) {
+    old.connect("surrealkv:///data/old").useNs("test").useDb("test");
+    old.exportSql("/data/backup.surql");
+}
+
+// With driver 3.0, into a new directory
+try (final Surreal db = new Surreal()) {
+    db.connect("surrealkv:///data/new").useNs("test").useDb("test");
+    db.importSql("/data/backup.surql");
+}
+```
+
+Export and import work on one namespace and database at a time, so repeat the steps for each one.
+The same steps work for a 2.x `rocksdb://` directory (open it with `rocksdb://` in driver 2.2.0);
+in driver 3.0, `rocksdb://` is only a deprecated alias of `surrealkv://`.
 
 ### Sized numbers (SurrealDB 4.0)
 

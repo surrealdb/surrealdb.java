@@ -35,6 +35,44 @@ public class EngineFeaturesTests {
 		}
 	}
 
+	/**
+	 * SurrealDB 4.0 keeps rocksdb:// as a deprecated alias of surrealkv://: on a
+	 * new directory it creates a SurrealKV store. It cannot open a RocksDB
+	 * directory written by driver 2.x.
+	 */
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "SurrealKV fails with \"Access is denied (os error 5)\" on Windows CI")
+	void rocksdbSchemeIsAnAliasOfSurrealkv() throws IOException {
+		final Path dir = Files.createTempDirectory("surrealdb-rocksdb");
+		try {
+			final Path db = dir.resolve("db").toAbsolutePath();
+			reopen("rocksdb://" + db);
+			// The directory holds a SurrealKV store, not a RocksDB one
+			assertTrue(Files.exists(db.resolve("manifest")), "no SurrealKV manifest in " + db);
+			assertTrue(Files.notExists(db.resolve("CURRENT")), "a RocksDB CURRENT file in " + db);
+			// ...so surrealkv:// reads what rocksdb:// wrote
+			try (final Surreal surreal = new Surreal()) {
+				final long deadline = System.currentTimeMillis() + 10_000;
+				while (true) {
+					try {
+						surreal.connect("surrealkv://" + db).useNs("test_ns").useDb("test_db");
+						break;
+					} catch (SurrealException e) {
+						if (System.currentTimeMillis() > deadline) {
+							throw e;
+						}
+						Thread.sleep(100);
+					}
+				}
+				assertEquals(42L, surreal.query("SELECT VALUE v FROM ONLY kept:1").take(0).getLong());
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		} finally {
+			deleteEventually(dir);
+		}
+	}
+
 	private static void reopen(String url) {
 		try (final Surreal surreal = new Surreal()) {
 			surreal.connect(url).useNs("test_ns").useDb("test_db");
