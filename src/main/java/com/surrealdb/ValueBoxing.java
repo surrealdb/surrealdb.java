@@ -89,6 +89,10 @@ final class ValueBoxing {
 		if (e == null) {
 			return ValueMut.createNull();
 		}
+		if (e instanceof ValueMut) {
+			// Like in a List or a Map, the caller's value is copied and stays usable.
+			return ((ValueMut) e).copy();
+		}
 		if (e instanceof String) {
 			return ValueMut.createString((String) e);
 		}

@@ -15,8 +15,8 @@ import com.surrealdb.SurrealException;
 
 public class IntegrationTest {
 
-	// Skipped on Windows: SurrealDB is typically not started there in CI
-	// (setup-surreal is Linux/macOS).
+	// Skipped on Windows: SurrealDB is not started there in CI (the start-surrealdb
+	// action supports Linux and macOS runners).
 	@Test
 	@EnabledOnOs({OS.LINUX, OS.MAC})
 	void surrealdb_websocket() {

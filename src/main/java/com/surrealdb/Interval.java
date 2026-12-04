@@ -44,7 +44,7 @@ public final class Interval {
 	}
 
 	private static final java.util.regex.Pattern ISO = java.util.regex.Pattern.compile(
-			"P(?:(-?\\d+)Y)?(?:(-?\\d+)M)?(?:(-?\\d+)D)?(?:T(?:(-?\\d+)H)?(?:(-?\\d+)M)?(?:(-?)(\\d+)(?:\\.(\\d{1,6}))?S)?)?");
+			"P(?:(-?\\d{1,10})Y)?(?:(-?\\d{1,10})M)?(?:(-?\\d{1,10})D)?(?:T(?:(-?\\d{1,10})H)?(?:(-?\\d{1,10})M)?(?:(-?)(\\d{1,19})(?:\\.(\\d{1,6}))?S)?)?");
 
 	/**
 	 * Parses the ISO 8601 text of {@link #toString()}, which is also what SurrealDB
@@ -52,7 +52,9 @@ public final class Interval {
 	 * least one part. Every part may carry its own leading minus sign, the seconds
 	 * may have up to six fractional digits (microseconds), and a year is twelve
 	 * months. <code>parse(x.toString())</code> equals <code>x</code>. Nothing else
-	 * is accepted: no weeks, no plus signs, no lower case.
+	 * is accepted: no weeks, no plus signs, no lower case, and no more than 10
+	 * digits in a year, month, day, hour or minute part and 19 in the seconds, so a
+	 * very long input fails at once.
 	 *
 	 * @throws IllegalArgumentException
 	 *             if the text is not of that form or a part does not fit

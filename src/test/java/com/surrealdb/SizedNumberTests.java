@@ -329,6 +329,28 @@ public class SizedNumberTests {
 	}
 
 	@Test
+	void arrayOfAcceptsASizedNumberLikeAListDoes() {
+		try (final Surreal surreal = connect()) {
+			final ValueMut u8 = ValueMut.createU8(200);
+			final Array array = Array.of(u8, 1L);
+			final Value kinds = surreal
+					.query("RETURN [type::of($a[0]), type::of($a[1])]", Collections.singletonMap("a", array)).take(0);
+			assertEquals("['u8', 'int']", kinds.toString());
+			// The caller's value was copied, so it is still usable
+			assertEquals("u8", typeOf(surreal, u8));
+			final Value viaList = surreal
+					.query("RETURN type::of($l[0])", Collections.singletonMap("l", java.util.Arrays.asList(u8)))
+					.take(0);
+			assertEquals("u8", viaList.getString());
+			// A record id key holds plain values, so a ValueMut is refused with a clear
+			// message
+			final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Id.from(u8, "x"));
+			assertTrue(e.getMessage().contains("record id key"), e.getMessage());
+			assertTrue(Id.from(5L, "x") != null);
+		}
+	}
+
+	@Test
 	void historicalKindsAreUnchanged() {
 		try (final Surreal surreal = connect()) {
 			final Value i = eval(surreal, "5");
@@ -481,7 +503,7 @@ public class SizedNumberTests {
 	@Test
 	void pojoBigIntegerFieldReadsAnIntegralDecimal() {
 		try (final Surreal surreal = connect()) {
-			// A u64 above Long.MAX_VALUE arrives as a decimal from servers that widen it.
+			// A u64 above Long.MAX_VALUE is sent as a decimal over a remote connection.
 			final SizedNumbers big = eval(surreal, "{ bigInteger: <decimal> \"18446744073709551615\" }")
 					.get(SizedNumbers.class);
 			assertEquals(U64_MAX, big.bigInteger);
@@ -681,7 +703,7 @@ public class SizedNumberTests {
 			assertEquals(U64_MAX, u64.getBigInteger());
 			assertEquals(NumberType.F16, eval(surreal, "1.5f16").getNumberType());
 			assertEquals(NumberType.F32, eval(surreal, "1.5f32").getNumberType());
-			// Bound sized values are widened on the wire.
+			// The SDK sends bound sized values widened (plain CBOR has no sized kinds).
 			assertEquals("int", typeOf(surreal, ValueMut.createU8(200)));
 			assertEquals("decimal", typeOf(surreal, ValueMut.createU64(U64_MAX)));
 			assertEquals("float", typeOf(surreal, ValueMut.createF32(1.5f)));

@@ -263,6 +263,22 @@ public class TemporalTests {
 	}
 
 	@Test
+	void intervalParseBoundsEachDigitRun() {
+		final char[] digits = new char[1_000_000];
+		java.util.Arrays.fill(digits, '9');
+		final String run = new String(digits);
+		for (final String junk : new String[]{"P" + run + "M", "P-" + run + "D", "PT" + run + "S", "PT" + run + "H",
+				"P" + run, "P1M" + run, "PT0." + run + "S", "P12345678901Y", "PT12345678901H", "PT12345678901M",
+				"PT99999999999999999999S"}) {
+			SizedNumberTests.failsFast(IllegalArgumentException.class, () -> Interval.parse(junk));
+		}
+		// The longest runs that are accepted still parse
+		assertEquals(new Interval(Integer.MAX_VALUE, 0, 0), Interval.parse("P178956970Y7M"));
+		assertEquals(new Interval(0, Integer.MAX_VALUE, 0), Interval.parse("P2147483647D"));
+		assertEquals(new Interval(0, 0, 1_000_000L * 9_223_372_036_854L), Interval.parse("PT9223372036854S"));
+	}
+
+	@Test
 	void typedFieldsAreStrictAboutWidenedForms() {
 		try (final Surreal surreal = connect()) {
 			// A datetime fills a LocalDate field only at midnight UTC
@@ -312,7 +328,7 @@ public class TemporalTests {
 		try (final Surreal surreal = TestServer.connect(url)) {
 			Assumptions.assumeTrue(Surreal.atLeast(surreal.version(), 4, 0), "temporal kinds need server 4.0+");
 			final TemporalHolder in = sample();
-			// The record comes back with the widened forms and still fills the typed fields
+			// The SDK sent widened forms, and the typed fields still read them back
 			final TemporalHolder created = surreal.create(TemporalHolder.class,
 					new RecordId("temporal_remote_pojo", 1L), in);
 			assertRoundTrip(in, created);
@@ -546,13 +562,14 @@ public class TemporalTests {
 	// ------------------------------------------------------------------
 
 	/**
-	 * What a remote 4.0 server (CBOR over ws or http) does with the new kinds:
-	 * results keep date, time, timestamp and interval, but a value that is bound to
-	 * a query is widened on the way in: a date and a timestamp arrive as a
-	 * datetime, a time as a duration, an interval as its ISO 8601 string. A cast in
-	 * the query restores the date, the timestamp and the interval, and a typed
-	 * field coerces a datetime into a date or timestamp; a time cannot be cast from
-	 * a duration, so bind its text and cast that.
+	 * What happens over a remote connection (ws or http) to the new kinds: results
+	 * keep date, time, timestamp and interval, but the SDK writes its requests in
+	 * plain CBOR, which has no form for them, so a value that is bound to a query
+	 * is sent widened: a date and a timestamp as a datetime, a time as a duration,
+	 * an interval as its ISO 8601 string. A cast in the query restores the date,
+	 * the timestamp and the interval, and a typed field coerces a datetime into a
+	 * date or timestamp; a time cannot be cast from a duration, so bind its text
+	 * and cast that.
 	 */
 	@ParameterizedTest
 	@ValueSource(strings = {"ws", "http"})

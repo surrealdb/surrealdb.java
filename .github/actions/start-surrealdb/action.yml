@@ -14,6 +14,15 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check the runner OS
+      if: runner.os != 'Linux' && runner.os != 'macOS'
+      shell: bash
+      env:
+        RUNNER_OS_NAME: ${{ runner.os }}
+      run: |
+        echo "::error::The start-surrealdb action supports Linux and macOS runners only, not ${RUNNER_OS_NAME}" >&2
+        exit 1
+
     - name: Start SurrealDB (Docker)
       if: runner.os == 'Linux'
       shell: bash

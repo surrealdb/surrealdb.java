@@ -120,9 +120,11 @@ public class ValueMut extends Native {
 	// <code>int</code> (i64) and <code>float</code> (f64), whatever the Java type,
 	// so that schemas and 3.x servers behave as before. The factories below are
 	// the explicit opt-in to a sized kind. Sized kinds only exist on SurrealDB 4.0.
-	// The embedded engine keeps them end to end. A remote connection widens a
-	// sized value bound as a variable (sized integers become int, floats become
-	// float, a u64 above Long.MAX_VALUE becomes a decimal), so there a TYPE i8
+	// The embedded engine keeps them end to end. Over a remote connection the SDK
+	// writes plain CBOR, which has no form for them, so it sends a sized value
+	// bound
+	// as a variable widened (sized integers as int, floats as float, a u64 above
+	// Long.MAX_VALUE as a decimal), so there a TYPE i8
 	// (etc.) schema field is what makes the stored kind sized. Results coming back
 	// from a remote 4.0 server keep their kind.
 

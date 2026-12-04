@@ -45,6 +45,16 @@ public class Id extends Native {
 	 * distinctly from {@code from(...)} to avoid a null-call overload ambiguity.
 	 */
 	public static Id fromList(List<?> elements) {
+		for (final java.lang.Object element : elements) {
+			if (element instanceof ValueMut) {
+				// Record id keys hold plain values: an integer is an i64, whatever its Java
+				// type. A
+				// ValueMut could carry a sized kind (u8, f32, ...) that would make the key
+				// differ.
+				throw new IllegalArgumentException("a ValueMut cannot be part of a record id key: pass a Java value"
+						+ " (a long, int or other Number is stored as an i64)");
+			}
+		}
 		// Everything is boxed first, so a failure leaves nothing half handed over.
 		// The native side then takes ownership of the boxed values.
 		return new Id(newArrayId(ValueBoxing.boxAndTakePtrs(elements)));

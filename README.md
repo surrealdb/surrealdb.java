@@ -285,10 +285,10 @@ SurrealDB 4.0 arbitrary-precision kind explicitly with `ValueMut.createBigDecima
 digits; a `TYPE decimal` field does not accept it, and a 3.x server has no such kind).
 
 Results keep their kind on the embedded engine and over a remote connection to a 4.0 server. Values
-you send are different: the embedded engine keeps the kind of a bound `ValueMut`, but a remote
-connection widens it (sized integers become `int`, floats become `float`, a `u64` above
-`Long.MAX_VALUE` becomes a `decimal`), so over the network a `TYPE u8` (etc.) schema field is what
-makes the stored kind sized.
+you send are different: the embedded engine keeps the kind of a bound `ValueMut`, but over a remote
+connection the SDK writes its requests in plain CBOR, which has no form for the sized kinds, so it
+sends them widened (sized integers as `int`, floats as `float`, a `u64` above `Long.MAX_VALUE` as a
+`decimal`). Over the network a `TYPE u8` (etc.) schema field is what makes the stored kind sized.
 
 ```java
 try (final Surreal driver = new Surreal()) {
@@ -340,9 +340,9 @@ are, so `1 month` and `30 days` are different intervals here, although SurrealDB
 equal.
 
 Results keep their kind on the embedded engine and over a remote connection to a 4.0 server. Values
-you send are different: the embedded engine keeps the kind of a bound value, but a remote 4.0 server
-receives a bound `date` and `timestamp` as a `datetime`, a `time` as a `duration` and an `interval`
-as its ISO 8601 string. In the query, `<date> $d`, `<timestamp> $ts` and `<interval> $i` restore
+you send are different: the embedded engine keeps the kind of a bound value, but over a remote
+connection the SDK sends a bound `date` and `timestamp` as a `datetime`, a `time` as a `duration` and
+an `interval` as its ISO 8601 string (plain CBOR has no form for the new kinds). In the query, `<date> $d`, `<timestamp> $ts` and `<interval> $i` restore
 the kind, and a `TYPE date` or `TYPE timestamp` field accepts the `datetime`. A `time` cannot be
 cast back from a `duration`: bind its text (`"12:34:56"`) and cast that with `<time> $t`, which is
 also how a `TYPE time` schema field gets a time over a remote connection.
@@ -352,7 +352,7 @@ a POJO round-trips without a schema. A `LocalDate` field accepts a `datetime` th
 midnight UTC, a `LocalTime` field a `duration` of at least 0 and less than 24 hours, an `Interval`
 or `Period` field the ISO 8601 string (`Interval.parse` reads it and is the inverse of
 `Interval.toString`), a `BigDecimal` or `BigInteger` field a numeric string (a bound `bigdecimal`
-arrives as one), and a `LocalDateTime` field the `datetime` a timestamp was widened to (read as
+arrives as one), and a `LocalDateTime` field the `datetime` a timestamp is sent as (read as
 UTC). Anything else throws a `SurrealException`: a datetime with a time part into a `LocalDate`, a
 duration of 24 hours or more into a `LocalTime`, a malformed interval or number. Untyped reads (a
 `Map<String, Object>` or `List<Object>`) are not guessed: they return the datetime, duration or

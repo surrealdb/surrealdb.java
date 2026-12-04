@@ -236,8 +236,9 @@ public class Value extends Native implements AutoCloseable {
 	 * {@link NumberType#FLOAT} and {@link NumberType#DECIMAL}.
 	 * <p>
 	 * Results keep their kind on the embedded engine and on a remote SurrealDB 4.0
-	 * server. Values you send are another matter: over a remote connection a sized
-	 * value bound as a variable is widened (sized integers become
+	 * server. Values you send are another matter: over a remote connection the SDK
+	 * writes plain CBOR, which has no form for the sized kinds, so a sized value
+	 * bound as a variable is sent widened (sized integers become
 	 * {@link NumberType#INT}, a <code>u64</code> above {@link Long#MAX_VALUE}
 	 * becomes {@link NumberType#DECIMAL}, and <code>f16</code>/<code>f32</code>
 	 * become {@link NumberType#FLOAT}), unless a <code>TYPE</code> schema field
