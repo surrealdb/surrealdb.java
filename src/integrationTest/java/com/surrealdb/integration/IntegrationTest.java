@@ -15,8 +15,8 @@ import com.surrealdb.SurrealException;
 
 public class IntegrationTest {
 
-	// Skipped on Windows: SurrealDB is typically not started there in CI
-	// (setup-surreal is Linux/macOS).
+	// Skipped on Windows: SurrealDB is not started there in CI (the start-surrealdb
+	// action supports Linux and macOS runners).
 	@Test
 	@EnabledOnOs({OS.LINUX, OS.MAC})
 	void surrealdb_websocket() {
@@ -28,11 +28,9 @@ public class IntegrationTest {
 		}
 	}
 
-	// TODO: SurrealKV file backend triggers "Access is denied (os error 5)" on
-	// Windows CI
-	// (both temp and project dir). Skip on Windows until root cause is fixed.
+	// Runs on every OS, Windows included, so that CI opens a persistent embedded
+	// database there.
 	@Test
-	@EnabledOnOs({OS.LINUX, OS.MAC})
 	void connectSurrealKV() throws SurrealException, IOException {
 		final Path dataDir = Paths.get(System.getProperty("user.dir"), "build", "surrealkv-it",
 				"kv-" + System.nanoTime());

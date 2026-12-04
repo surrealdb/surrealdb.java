@@ -1,8 +1,13 @@
 package com.surrealdb;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Optional;
@@ -35,6 +40,14 @@ public class Value extends Native implements AutoCloseable {
 
 	private native long getLong(long ptr);
 
+	private native boolean isBigInteger(long ptr);
+
+	private native String getBigInteger(long ptr);
+
+	private native boolean isNumber(long ptr);
+
+	private native String getNumberKind(long ptr);
+
 	private native boolean isBigDecimal(long ptr);
 
 	private native String getBigDecimal(long ptr);
@@ -66,6 +79,22 @@ public class Value extends Native implements AutoCloseable {
 	private native boolean isDuration(long ptr);
 
 	private native long[] getDuration(long ptr);
+
+	private native boolean isDate(long ptr);
+
+	private native long getDate(long ptr);
+
+	private native boolean isTime(long ptr);
+
+	private native long getTime(long ptr);
+
+	private native boolean isTimestamp(long ptr);
+
+	private native long[] getTimestamp(long ptr);
+
+	private native boolean isInterval(long ptr);
+
+	private native long[] getInterval(long ptr);
 
 	private native boolean isBytes(long ptr);
 
@@ -137,24 +166,99 @@ public class Value extends Native implements AutoCloseable {
 		return getBoolean(getPtr());
 	}
 
+	/**
+	 * True for every floating-point number: <code>float</code> (f64) and, with
+	 * SurrealDB 4.0, <code>f32</code> and <code>f16</code>.
+	 */
 	public boolean isDouble() {
 		return isDouble(getPtr());
 	}
 
+	/**
+	 * The value of a floating-point number as a <code>double</code>. An
+	 * <code>f32</code> or <code>f16</code> widens exactly.
+	 */
 	public double getDouble() {
 		return getDouble(getPtr());
 	}
 
+	/**
+	 * True for every integer number whose value fits a Java <code>long</code>:
+	 * <code>int</code> (i64) and, with SurrealDB 4.0, <code>i8</code>,
+	 * <code>u8</code>, <code>i16</code>, <code>u16</code>, <code>i32</code>,
+	 * <code>u32</code>, and <code>u64</code> up to {@link Long#MAX_VALUE}.
+	 * <p>
+	 * A <code>u64</code> above {@link Long#MAX_VALUE} is never reported as a long,
+	 * it would wrap to a negative number. Check {@link #isBigInteger()} for it.
+	 */
 	public boolean isLong() {
 		return isLong(getPtr());
 	}
 
+	/**
+	 * The value of an integer number as a <code>long</code>.
+	 *
+	 * @throws SurrealException
+	 *             if the value is a <code>u64</code> above {@link Long#MAX_VALUE};
+	 *             use {@link #getBigInteger()} instead.
+	 */
 	public long getLong() {
 		return getLong(getPtr());
 	}
 
+	/**
+	 * True for an integer number that does not fit a Java <code>long</code>, which
+	 * can only be a <code>u64</code> above {@link Long#MAX_VALUE}. Exactly one of
+	 * {@link #isLong()} and {@code isBigInteger()} is true for an integer number.
+	 */
+	public boolean isBigInteger() {
+		return isBigInteger(getPtr());
+	}
+
+	/**
+	 * The exact value of any integer number as a {@link BigInteger}, whatever its
+	 * width, including a <code>u64</code> above {@link Long#MAX_VALUE}.
+	 */
+	public BigInteger getBigInteger() {
+		return new BigInteger(getBigInteger(getPtr()));
+	}
+
+	/**
+	 * True for any number, whatever its kind.
+	 */
+	public boolean isNumber() {
+		return isNumber(getPtr());
+	}
+
+	/**
+	 * The exact kind of a number, such as {@link NumberType#I8} or
+	 * {@link NumberType#FLOAT}. A 3.x server only produces {@link NumberType#INT},
+	 * {@link NumberType#FLOAT} and {@link NumberType#DECIMAL}.
+	 * <p>
+	 * Results keep their kind on the embedded engine and on a remote SurrealDB 4.0
+	 * server. Values you send are another matter: over a remote connection the SDK
+	 * writes plain CBOR, which has no form for the sized kinds, so a sized value
+	 * bound as a variable is sent widened (sized integers become
+	 * {@link NumberType#INT}, a <code>u64</code> above {@link Long#MAX_VALUE}
+	 * becomes {@link NumberType#DECIMAL}, and <code>f16</code>/<code>f32</code>
+	 * become {@link NumberType#FLOAT}), unless a <code>TYPE</code> schema field
+	 * converts it back.
+	 *
+	 * @throws NullPointerException
+	 *             if the value is not a number, see {@link #isNumber()}.
+	 */
+	public NumberType getNumberType() {
+		return NumberType.fromSurrealName(getNumberKind(getPtr()));
+	}
+
 	public boolean isBigDecimal() {
 		return isBigDecimal(getPtr());
+	}
+
+	// The text of a decimal or bigdecimal, for a caller that checks its size
+	// before parsing it.
+	String bigDecimalText() {
+		return getBigDecimal(getPtr());
 	}
 
 	public BigDecimal getBigDecimal() {
@@ -296,6 +400,81 @@ public class Value extends Native implements AutoCloseable {
 	public Duration getDuration() {
 		final long[] duration = getDuration(getPtr());
 		return Duration.ofSeconds(duration[0], duration[1]);
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>date</code>: a calendar day without a
+	 * time or a time zone.
+	 */
+	public boolean isDate() {
+		return isDate(getPtr());
+	}
+
+	/**
+	 * The <code>date</code> as a {@link LocalDate}. SurrealDB's own
+	 * <code>infinity</code> and <code>-infinity</code> dates are the last and first
+	 * day of its range (year 262142 and -262143) and read as those days.
+	 */
+	public LocalDate getDate() {
+		return LocalDate.ofEpochDay(getDate(getPtr()));
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>time</code>: a time of day without a
+	 * date or a time zone.
+	 */
+	public boolean isTime() {
+		return isTime(getPtr());
+	}
+
+	/**
+	 * The <code>time</code> as a {@link LocalTime}, with nanosecond precision.
+	 *
+	 * @throws SurrealException
+	 *             if the time is <code>24:00:00</code>, which SurrealDB allows but
+	 *             {@link LocalTime} cannot hold (its last value is
+	 *             <code>23:59:59.999999999</code>); read it with
+	 *             {@link #toString()} or cast it in the query instead
+	 */
+	public LocalTime getTime() {
+		final long nanos = getTime(getPtr());
+		if (nanos >= NANOS_PER_DAY) {
+			throw new SurrealException("The time 24:00:00 cannot be represented as a java.time.LocalTime");
+		}
+		return LocalTime.ofNanoOfDay(nanos);
+	}
+
+	private static final long NANOS_PER_DAY = 86_400_000_000_000L;
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>timestamp</code>: a date and time
+	 * without a time zone.
+	 */
+	public boolean isTimestamp() {
+		return isTimestamp(getPtr());
+	}
+
+	/**
+	 * The <code>timestamp</code> as a {@link LocalDateTime}, with nanosecond
+	 * precision. SurrealDB's <code>infinity</code> and <code>-infinity</code>
+	 * timestamps are the last and first instant of its range and read as those
+	 * instants.
+	 */
+	public LocalDateTime getTimestamp() {
+		final long[] parts = getTimestamp(getPtr());
+		return LocalDateTime.ofEpochSecond(parts[0], (int) parts[1], ZoneOffset.UTC);
+	}
+
+	/**
+	 * Whether this is a SurrealDB 4.0 <code>interval</code>.
+	 */
+	public boolean isInterval() {
+		return isInterval(getPtr());
+	}
+
+	public Interval getInterval() {
+		final long[] parts = getInterval(getPtr());
+		return new Interval((int) parts[0], (int) parts[1], parts[2]);
 	}
 
 	public <T> T get(Class<T> type) {

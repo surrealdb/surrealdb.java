@@ -6,11 +6,12 @@ use std::str::FromStr;
 use crate::with_env_body;
 use chrono::DateTime;
 use jni::objects::{JClass, JLongArray, JString};
-use jni::sys::{jboolean, jdouble, jint, jlong, jstring};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring};
 use jni::EnvUnowned;
 use rust_decimal::Decimal;
 use surrealdb::types::{
-    Array, Datetime, Duration, File, Number, Object, Set, Table, ToSql, Uuid, Value,
+    f16, Array, BigDecimal, Date, Datetime, Duration, File, Interval, Number, Object, Set, Table,
+    Time, Timestamp, ToSql, Uuid, Value,
 };
 
 use crate::error::SurrealError;
@@ -68,6 +69,91 @@ pub extern "system" fn Java_com_surrealdb_ValueMut_newDouble<'local>(
     JniTypes::new_value_mut(value)
 }
 
+// Sized number constructors (SurrealDB 4.0). The Java side validates the range of every argument
+// before calling in, so the narrowing casts below never lose information.
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newI8<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    i: jint,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::I8(i as i8)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newU8<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    i: jint,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::U8(i as u8)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newI16<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    i: jint,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::I16(i as i16)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newU16<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    i: jint,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::U16(i as u16)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newI32<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    i: jint,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::I32(i)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newU32<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    l: jlong,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::U32(l as u32)))
+}
+
+/// `bits` carries the 64 bits of the unsigned value (the Java `long` is read as unsigned).
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newU64<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    bits: jlong,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::U64(bits as u64)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newF16<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    f: jfloat,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::F16(f16::from_f32(f))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newF32<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    f: jfloat,
+) -> jlong {
+    JniTypes::new_value_mut(Value::Number(Number::F32(f)))
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_surrealdb_ValueMut_newBoolean<'local>(
     _env: EnvUnowned<'local>,
@@ -92,6 +178,24 @@ pub extern "system" fn Java_com_surrealdb_ValueMut_newDecimal<'local>(
         };
         let value = Value::Number(Number::Decimal(d));
         JniTypes::new_value_mut(value)
+    })
+}
+
+/// An arbitrary-precision decimal (the SurrealDB 4.0 `bigdecimal` kind), parsed from positional
+/// or exponent notation.
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newBigDecimal<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    s: JString<'local>,
+) -> jlong {
+    with_env_body!(env, env, {
+        let s = get_rust_string!(env, s, || 0);
+        let d = match BigDecimal::from_str(&s) {
+            Ok(d) => d,
+            Err(e) => return SurrealError::SurrealDBJni(e.to_string()).exception(env, || 0),
+        };
+        JniTypes::new_value_mut(Value::Number(Number::BigDecimal(Box::new(d))))
     })
 }
 
@@ -134,6 +238,82 @@ pub extern "system" fn Java_com_surrealdb_ValueMut_newDatetime<'local>(
             .exception(env, || 0)
         }
     })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newDate<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    epoch_day: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        // `from_finite_days` also refuses the first and last day of the range, which stand for
+        // -infinity and infinity, so a written date never reads back as an infinity.
+        match i32::try_from(epoch_day)
+            .ok()
+            .and_then(Date::from_finite_days)
+        {
+            Some(d) => JniTypes::new_value_mut(Value::Date(d)),
+            None => SurrealError::SurrealDBJni(format!(
+                "The date at epoch day {epoch_day} is outside the range SurrealDB supports"
+            ))
+            .exception(env, || 0),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newTime<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    nano_of_day: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        match u64::try_from(nano_of_day).ok().and_then(Time::from_nanos) {
+            Some(t) => JniTypes::new_value_mut(Value::Time(t)),
+            None => SurrealError::SurrealDBJni(format!(
+                "Can't create the Time from {nano_of_day} nanoseconds"
+            ))
+            .exception(env, || 0),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newTimestamp<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    seconds: jlong,
+    nanos: jlong,
+) -> jlong {
+    with_env_body!(env, env, {
+        // Like dates, the first and last instants of the range stand for the infinities and
+        // are refused.
+        match u32::try_from(nanos)
+            .ok()
+            .and_then(|n| Timestamp::from_finite_parts(seconds, n))
+        {
+            Some(t) => JniTypes::new_value_mut(Value::Timestamp(t)),
+            None => SurrealError::SurrealDBJni(format!(
+                "Can't create the Timestamp from seconds: {seconds}, nanos: {nanos}"
+            ))
+            .exception(env, || 0),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_surrealdb_ValueMut_newInterval<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    months: jint,
+    days: jint,
+    micros: jlong,
+) -> jlong {
+    create_instance(
+        Value::Interval(Interval::new(months, days, micros)),
+        JniTypes::ValueMut,
+    )
 }
 
 #[no_mangle]

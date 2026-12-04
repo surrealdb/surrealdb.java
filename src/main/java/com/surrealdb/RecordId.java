@@ -50,6 +50,7 @@ public class RecordId extends Native {
 	private static native long newRecordIdWithArray(String table, long arrayPtr);
 
 	private static long newRecordIdWithArray(String table, Array id) {
+		Id.checkKeyElement(id);
 		try {
 			return newRecordIdWithArray(table, id.getPtr());
 		} finally {
@@ -60,6 +61,7 @@ public class RecordId extends Native {
 	private static native long newRecordIdWithObject(String table, long objectPtr);
 
 	private static long newRecordIdWithObject(String table, Object id) {
+		Id.checkKeyElement(id);
 		try {
 			return newRecordIdWithObject(table, id.getPtr());
 		} finally {

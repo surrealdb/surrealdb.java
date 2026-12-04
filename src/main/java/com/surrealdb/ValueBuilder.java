@@ -5,6 +5,9 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.Period;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
@@ -52,6 +55,9 @@ class ValueBuilder {
 		if (object instanceof Short) {
 			return ValueMut.createLong((Short) object);
 		}
+		if (object instanceof Byte) {
+			return ValueMut.createLong((Byte) object);
+		}
 		if (object instanceof Boolean) {
 			return ValueMut.createBoolean((Boolean) object);
 		}
@@ -60,6 +66,18 @@ class ValueBuilder {
 		}
 		if (object instanceof Duration) {
 			return ValueMut.createDuration((Duration) object);
+		}
+		if (object instanceof LocalDate) {
+			return ValueMut.createDate((LocalDate) object);
+		}
+		if (object instanceof LocalTime) {
+			return ValueMut.createTime((LocalTime) object);
+		}
+		if (object instanceof Interval) {
+			return ValueMut.createInterval((Interval) object);
+		}
+		if (object instanceof Period) {
+			return ValueBoxing.boxPeriod((Period) object);
 		}
 		if (object instanceof Instant) {
 			return ValueMut.createDatetime((Instant) object);
@@ -77,7 +95,7 @@ class ValueBuilder {
 			return ValueMut.createDatetime((java.util.Date) object);
 		}
 		if (object instanceof BigInteger) {
-			throw new SurrealException("Type not supported: " + object.getClass().getCanonicalName());
+			return ValueBoxing.boxBigInteger((BigInteger) object);
 		}
 		if (object instanceof Collection) {
 			final List<ValueMut> values = convertElements((Collection<?>) object);

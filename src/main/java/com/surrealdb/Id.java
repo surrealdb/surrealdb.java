@@ -45,9 +45,86 @@ public class Id extends Native {
 	 * distinctly from {@code from(...)} to avoid a null-call overload ambiguity.
 	 */
 	public static Id fromList(List<?> elements) {
+		for (final java.lang.Object element : elements) {
+			checkKeyElement(element);
+		}
 		// Everything is boxed first, so a failure leaves nothing half handed over.
 		// The native side then takes ownership of the boxed values.
 		return new Id(newArrayId(ValueBoxing.boxAndTakePtrs(elements)));
+	}
+
+	private static final String SIZED_IN_KEY = "a ValueMut, a sized number (u8, f32, ...) or a bigdecimal cannot be part"
+			+ " of a record id key: pass a Java value (a long, int or other Number is stored as an i64)";
+
+	/**
+	 * Refuses what would make a key differ from the same Java values: a
+	 * {@link ValueMut}, which may carry a sized kind, and a sized number or a
+	 * bigdecimal inside an {@link Array}, an {@link Object}, a {@link RecordId} or
+	 * an {@link Id} that is part of the key, at any depth.
+	 */
+	static void checkKeyElement(final java.lang.Object element) {
+		if (element instanceof ValueMut) {
+			throw new IllegalArgumentException(SIZED_IN_KEY);
+		}
+		if (element instanceof Array) {
+			try (final ValueIterator values = (ValueIterator) ((Array) element).iterator()) {
+				while (values.hasNext()) {
+					try (final Value value = values.next()) {
+						checkKeyValue(value);
+					}
+				}
+			}
+		} else if (element instanceof Object) {
+			try (final EntryIterator entries = (EntryIterator) ((Object) element).iterator()) {
+				while (entries.hasNext()) {
+					try (final Entry entry = entries.next(); final Value value = entry.getValue()) {
+						checkKeyValue(value);
+					}
+				}
+			}
+		} else if (element instanceof RecordId) {
+			final Id id = ((RecordId) element).getId();
+			try {
+				checkKeyElement(id);
+			} finally {
+				id.close();
+			}
+		} else if (element instanceof Id) {
+			final Id id = (Id) element;
+			if (id.isArray()) {
+				try (final Array nested = id.getArray()) {
+					checkKeyElement(nested);
+				}
+			} else if (id.isObject()) {
+				try (final Object nested = id.getObject()) {
+					checkKeyElement(nested);
+				}
+			}
+		}
+	}
+
+	private static void checkKeyValue(final Value value) {
+		if (value.isNumber()) {
+			final NumberType type = value.getNumberType();
+			if (type != NumberType.INT && type != NumberType.FLOAT && type != NumberType.DECIMAL) {
+				throw new IllegalArgumentException(SIZED_IN_KEY + "; found " + type.name().toLowerCase());
+			}
+		} else if (value.isArray() || value.isSet()) {
+			try (final Array nested = value.isSet() ? value.getSet() : value.getArray()) {
+				checkKeyElement(nested);
+			}
+		} else if (value.isObject()) {
+			try (final Object nested = value.getObject()) {
+				checkKeyElement(nested);
+			}
+		} else if (value.isRecordId()) {
+			final RecordId nested = value.getRecordId();
+			try {
+				checkKeyElement(nested);
+			} finally {
+				nested.close();
+			}
+		}
 	}
 
 	private static native long newLongId(long id);

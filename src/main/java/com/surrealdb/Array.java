@@ -23,9 +23,12 @@ public class Array extends Native implements Iterable<Value>, AutoCloseable {
 	 * {@link java.time.Duration}, {@link java.time.Instant},
 	 * {@link java.time.ZonedDateTime}, {@link java.time.OffsetDateTime},
 	 * {@link java.time.LocalDateTime} (interpreted as UTC), {@link java.util.Date},
-	 * and the SurrealDB wrappers {@link Array}, {@link Id}, {@link RecordId}, and
-	 * {@link com.surrealdb.Object}. Unsupported types raise
-	 * {@link IllegalArgumentException}.
+	 * {@link ValueMut} (copied, so the caller keeps its value; this is how a sized
+	 * number is added), {@link java.time.LocalDate} (a SurrealDB 4.0 date),
+	 * {@link java.time.LocalTime} (a time), {@link java.time.Period} and
+	 * {@link Interval} (an interval), and the SurrealDB wrappers {@link Array},
+	 * {@link Id}, {@link RecordId}, and {@link com.surrealdb.Object}. Unsupported
+	 * types raise {@link IllegalArgumentException}.
 	 * <p>
 	 * To build a single-element {@code [null]} array, cast the argument:
 	 * {@code Array.of((java.lang.Object) null)}. A bare {@code Array.of(null)} is a
