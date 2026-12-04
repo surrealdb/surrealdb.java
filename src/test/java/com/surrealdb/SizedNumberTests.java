@@ -252,21 +252,62 @@ public class SizedNumberTests {
 	@Test
 	void bigDecimalKindRefusesValuesBeyondTheEngineLimitsFast() {
 		final BigDecimal[] over = {new BigDecimal("1E+100000000"), new BigDecimal("-1E+100000000"),
-				new BigDecimal("1E-100000000"), new BigDecimal("1E+147456"), new BigDecimal("1E-147456"),
-				new BigDecimal(BigInteger.TEN.pow(147_455)), new BigDecimal("0E+100000000"),
-				new BigDecimal(BigInteger.ONE, 294_911)};
+				new BigDecimal("1E-100000000"), new BigDecimal("1E+147456"), new BigDecimal("1E-294911"),
+				new BigDecimal(BigInteger.TEN.pow(147_455)), new BigDecimal(BigInteger.ONE, 294_911),
+				new BigDecimal(BigInteger.ZERO, 294_911)};
 		for (final BigDecimal d : over) {
 			failsFast(IllegalArgumentException.class, () -> ValueMut.createBigDecimalKind(d));
 		}
-		// At the limits
+		// At the limits, in a scientific spelling the engine reads and in one it does
+		// not (1E-294910 is read as 0.000...1)
 		try (final Surreal surreal = connect()) {
 			final BigDecimal[] atLimit = {new BigDecimal("1E+147454"), new BigDecimal("1E-147455"),
-					new BigDecimal(BigInteger.TEN.pow(147_454))};
+					new BigDecimal("1E-147456"), new BigDecimal("1E-294910"), new BigDecimal("-1E-294910"),
+					new BigDecimal(BigInteger.TEN.pow(147_454)), new BigDecimal("0E+100000000"),
+					new BigDecimal("0E-294910")};
 			for (final BigDecimal d : atLimit) {
 				final Value v = surreal.query("RETURN [type::of($v), $v]",
 						Collections.singletonMap("v", ValueMut.createBigDecimalKind(d))).take(0);
 				assertEquals("bigdecimal", v.getArray().get(0).getString(), d.toString().substring(0, 8));
 				assertEquals(0, d.compareTo(v.getArray().get(1).getBigDecimal()));
+			}
+		}
+	}
+
+	// A value of the given digits (a 1 followed by zeros) and scale, or a zero of
+	// that
+	// scale when there are no digits.
+	private static BigDecimal bigDecimalOf(final int digits, final int scale) {
+		return new BigDecimal(digits == 0 ? BigInteger.ZERO : BigInteger.TEN.pow(digits - 1), scale);
+	}
+
+	@Test
+	void bigDecimalKindAcceptsExactlyWhatTheEngineAccepts() {
+		final int max = 147_455;
+		final int maxScale = 294_910;
+		// Each pair is the number of digits and the scale, on both sides of every limit
+		final int[][] cases = {{1, maxScale}, {1, maxScale + 1}, {1, -(max - 1)}, {1, -max}, {max, 0}, {max + 1, 0},
+				{max, 16_383}, {max, maxScale}, {max, maxScale + 1}, {max - 10, -10}, {max - 10, -11}, {5, max + 1},
+				{1, -5}, {0, maxScale}, {0, maxScale + 1}, {0, -300_000}, {1, 7}, {3, 40}};
+		try (final Surreal surreal = connect()) {
+			for (final int[] c : cases) {
+				final BigDecimal d = bigDecimalOf(c[0], c[1]);
+				final String label = c[0] + " digits, scale " + c[1];
+				boolean javaAccepts = true;
+				try {
+					ValueMut.createBigDecimalKind(d);
+				} catch (IllegalArgumentException e) {
+					javaAccepts = false;
+				}
+				// The engine's own parser, given the positional digits
+				boolean engineAccepts = true;
+				try {
+					surreal.query("RETURN <bigdecimal> $s",
+							Collections.singletonMap("s", ValueMut.createString(d.toPlainString()))).take(0);
+				} catch (SurrealException e) {
+					engineAccepts = false;
+				}
+				assertEquals(engineAccepts, javaAccepts, label);
 			}
 		}
 	}

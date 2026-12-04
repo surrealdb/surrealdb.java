@@ -149,7 +149,8 @@ class ValueClassConverter<T> {
 				try {
 					interval = Interval.parse(text);
 				} catch (IllegalArgumentException e) {
-					throw new SurrealException("The string '" + text + "' is not an interval: " + e.getMessage());
+					throw new SurrealException(
+							"The string '" + abbreviate(text) + "' is not an interval: " + e.getMessage());
 				}
 				if (type == Interval.class) {
 					return interval;

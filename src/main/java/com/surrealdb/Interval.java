@@ -65,7 +65,8 @@ public final class Interval {
 		}
 		final java.util.regex.Matcher m = ISO.matcher(text);
 		if (!m.matches() || text.length() == 1 || text.charAt(text.length() - 1) == 'T') {
-			throw new IllegalArgumentException("Not an ISO 8601 interval as SurrealDB prints it: '" + text + "'");
+			throw new IllegalArgumentException(
+					"Not an ISO 8601 interval as SurrealDB prints it: '" + shorten(text) + "'");
 		}
 		final java.math.BigInteger months = big(m.group(1)).multiply(java.math.BigInteger.valueOf(12))
 				.add(big(m.group(2)));
@@ -79,9 +80,16 @@ public final class Interval {
 						? java.math.BigInteger.ZERO
 						: new java.math.BigInteger((m.group(6).isEmpty() ? "" : "-") + fraction)));
 		if (months.bitLength() > 31 || days.bitLength() > 31 || micros.bitLength() > 63) {
-			throw new IllegalArgumentException("A part of the interval '" + text + "' is out of range");
+			throw new IllegalArgumentException("A part of the interval '" + shorten(text) + "' is out of range");
 		}
 		return new Interval(months.intValue(), days.intValue(), micros.longValue());
+	}
+
+	// The text for an error message: a very long input is not echoed in full.
+	private static String shorten(final CharSequence text) {
+		return text.length() <= 60
+				? text.toString()
+				: text.subSequence(0, 40) + "... (" + text.length() + " characters)";
 	}
 
 	private static java.math.BigInteger big(final String digits) {

@@ -331,11 +331,10 @@ public class ValueMut extends Native {
 	/**
 	 * Creates a <code>bigdecimal</code>, the arbitrary-precision kind of SurrealDB
 	 * 4.0: the exact value is kept, up to the engine's limits of 147455 significant
-	 * digits and an exponent of the same magnitude. Plain Java
-	 * <code>BigDecimal</code> values are written as <code>decimal</code> by
-	 * {@link #createBigDecimal(BigDecimal)}, as in driver 2.x; this factory is the
-	 * explicit opt-in to the new kind, like {@link #createU64(BigInteger)} is for
-	 * <code>u64</code>.
+	 * digits and a scale of 294910. Plain Java <code>BigDecimal</code> values are
+	 * written as <code>decimal</code> by {@link #createBigDecimal(BigDecimal)}, as
+	 * in driver 2.x; this factory is the explicit opt-in to the new kind, like
+	 * {@link #createU64(BigInteger)} is for <code>u64</code>.
 	 * <p>
 	 * A SurrealDB 3.x server has no <code>bigdecimal</code> kind. Over a remote
 	 * connection the value is sent as a string (the digits are exact): cast it with
@@ -343,16 +342,17 @@ public class ValueMut extends Native {
 	 * <code>TYPE decimal</code> field does not accept this kind.
 	 *
 	 * @throws IllegalArgumentException
-	 *             if the value has more digits, a larger exponent or a larger scale
-	 *             than the engine accepts. This is checked on the precision and
-	 *             scale alone, so a value such as <code>1E+100000000</code> is
-	 *             refused at once.
+	 *             if the value has more significant digits or a larger scale than
+	 *             the engine accepts, or expands to more digits. This is checked on
+	 *             the precision and scale alone, so a value such as
+	 *             <code>1E+100000000</code> is refused at once.
 	 */
 	public static ValueMut createBigDecimalKind(BigDecimal d) {
 		checkBigDecimalLimits(d);
 		try {
-			// toString() may use an exponent, which the parser reads without expanding it.
-			return new ValueMut(newBigDecimal(d.toString()));
+			// An exponent is read without expanding it, so bigDecimalText() keeps it when
+			// the engine accepts it.
+			return new ValueMut(newBigDecimal(bigDecimalText(d)));
 		} catch (SurrealException e) {
 			throw new IllegalArgumentException(e.getMessage(), e);
 		}
@@ -366,17 +366,39 @@ public class ValueMut extends Native {
 	 *             if the value is over a limit
 	 */
 	static void checkBigDecimalLimits(BigDecimal d) {
+		// The rule of the engine's BigDecimal::from_str, applied to the value and not
+		// to
+		// one spelling of it (the engine reads 0.000...1 where it refuses 1E-294910):
+		// at most MAX_DIGITS significant digits, a scale of at most MAX_SCALE, and, for
+		// a
+		// negative scale, the digits of the expanded integer within MAX_DIGITS as well.
+		// A zero has no digits, and the engine stores it with a scale of 0 when the
+		// scale is negative.
 		final long precision = d.precision();
 		final long scale = d.scale();
-		final long adjusted = precision - scale - 1;
-		if (precision > BIGDECIMAL_MAX_DIGITS || scale > BIGDECIMAL_MAX_SCALE
-				|| (d.signum() != 0 && Math.abs(adjusted) > BIGDECIMAL_MAX_EXPONENT)
-				|| (d.signum() == 0 && Math.abs(scale) > BIGDECIMAL_MAX_EXPONENT)
-				|| (scale < 0 && d.signum() != 0 && precision - scale > BIGDECIMAL_MAX_DIGITS)) {
+		final boolean zero = d.signum() == 0;
+		if (scale > BIGDECIMAL_MAX_SCALE || (!zero && precision > BIGDECIMAL_MAX_DIGITS)
+				|| (!zero && scale < 0 && precision - scale > BIGDECIMAL_MAX_DIGITS)) {
 			throw new IllegalArgumentException("The number " + abbreviate(d) + " is beyond the limits of a SurrealDB"
-					+ " bigdecimal (at most " + BIGDECIMAL_MAX_DIGITS + " digits and an exponent of at most "
-					+ BIGDECIMAL_MAX_EXPONENT + ")");
+					+ " bigdecimal (at most " + BIGDECIMAL_MAX_DIGITS + " significant digits and a scale of at most "
+					+ BIGDECIMAL_MAX_SCALE + ")");
 		}
+	}
+
+	// The text the engine reads for a value that passed checkBigDecimalLimits: the
+	// scientific form of toString() when its exponent is within the engine's
+	// exponent limit, otherwise the plain digits (at most a few hundred thousand
+	// characters, since the scale is limited), or "0" for a zero with a negative
+	// scale.
+	static String bigDecimalText(BigDecimal d) {
+		if (d.signum() == 0 && d.scale() < 0) {
+			return "0";
+		}
+		final long adjusted = (long) d.precision() - d.scale() - 1;
+		if (Math.abs(adjusted) > BIGDECIMAL_MAX_EXPONENT) {
+			return d.toPlainString();
+		}
+		return d.toString();
 	}
 
 	/**

@@ -479,6 +479,22 @@ public class TemporalTests {
 	}
 
 	@Test
+	void intervalParseErrorsDoNotEchoALongInput() {
+		final char[] letters = new char[100_000];
+		java.util.Arrays.fill(letters, 'x');
+		final String junk = new String(letters);
+		final IllegalArgumentException parse = assertThrows(IllegalArgumentException.class, () -> Interval.parse(junk));
+		assertTrue(parse.getMessage().length() < 300, parse.getMessage());
+		try (final Surreal surreal = connect()) {
+			final Value v = surreal.query("RETURN { interval: $v, period: $v }",
+					Collections.singletonMap("v", ValueMut.createString(junk))).take(0);
+			final SurrealException e = assertThrows(SurrealException.class, () -> v.get(TemporalHolder.class));
+			assertTrue(e.getMessage().length() < 400, e.getMessage());
+			assertTrue(e.getMessage().contains("100000 characters"), e.getMessage());
+		}
+	}
+
+	@Test
 	void aValueOfTheWrongKindIsReportedWithTheFieldName() {
 		try (final Surreal surreal = connect()) {
 			final Value v = eval(surreal, "{ date: 'not a date' }");
