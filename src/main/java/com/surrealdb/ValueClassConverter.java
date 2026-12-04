@@ -403,7 +403,7 @@ class ValueClassConverter<T> {
 							if (entryValue.isObject()) {
 								map.put(mapEntry.getKey(), convertObject(valueType, entryValue));
 							} else {
-								map.put(mapEntry.getKey(), convertSingleValue(entryValue));
+								map.put(mapEntry.getKey(), convertScalar(entryValue, valueType));
 							}
 						}
 					}
@@ -447,8 +447,18 @@ class ValueClassConverter<T> {
 			}
 			return convertValueToType(value, elementType, elementGenericType);
 		}
-		// Preserve the historical behaviour: scalar array elements are type-agnostic.
-		return convertSingleValue(value);
+		return convertScalar(value, elementType);
+	}
+
+	// A scalar collection element or map value is read as the declared type, so a
+	// List<BigInteger>, Set<LocalDate> or Map<String, BigDecimal> holds those types
+	// whatever form a server stores them in. Without a specific declared type (no
+	// type argument, Object, Value or a type variable) the stored kind decides.
+	private static java.lang.Object convertScalar(final Value value, final Class<?> declared) {
+		if (declared == null || declared == java.lang.Object.class || Value.class.equals(declared)) {
+			return convertSingleValue(value);
+		}
+		return convertSingleValueTyped(value, declared);
 	}
 
 	// Builds a set the declared type accepts: LinkedHashSet for Set/HashSet,
