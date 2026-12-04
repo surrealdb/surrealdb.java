@@ -436,11 +436,17 @@ class ValueClassConverter<T> {
 			return value;
 		}
 		if (value.isArray() || value.isSet()) {
-			final Class<?> elementType = firstTypeArgumentRaw(genericType);
-			final Type elementGenericType = firstTypeArgument(genericType);
+			// An Optional<List<X>> or Optional<Set<X>> holds the collection: its elements
+			// are typed by the argument of the collection, not by the Optional's.
+			final boolean optional = Optional.class.equals(type);
+			final Type collectionGeneric = optional ? firstTypeArgument(genericType) : genericType;
+			final Class<?> collectionType = optional ? rawType(collectionGeneric) : type;
+			final Class<?> elementType = firstTypeArgumentRaw(collectionGeneric);
+			final Type elementGenericType = firstTypeArgument(collectionGeneric);
 			final List<java.lang.Object> list = convertArray(value, elementType, elementGenericType);
-			if (Set.class.isAssignableFrom(type)) {
-				return newSet(type, list);
+			if (collectionType != null && Set.class.isAssignableFrom(collectionType)) {
+				final Set<java.lang.Object> set = newSet(collectionType, list);
+				return optional ? Optional.of(set) : set;
 			}
 			if (type == byte[].class) {
 				final byte[] bytes = new byte[list.size()];
@@ -503,9 +509,7 @@ class ValueClassConverter<T> {
 		// scalar value
 		if (Optional.class.equals(type)) {
 			final Class<?> innerType = firstTypeArgumentRaw(genericType);
-			final java.lang.Object converted = innerType == null
-					? convertSingleValue(value)
-					: convertSingleValueTyped(value, innerType);
+			final java.lang.Object converted = convertScalar(value, innerType);
 			return converted == null ? Optional.empty() : Optional.of(converted);
 		}
 		return convertSingleValueTyped(value, type);
@@ -539,7 +543,15 @@ class ValueClassConverter<T> {
 		if (declared == null || declared == java.lang.Object.class || Value.class.equals(declared)) {
 			return convertSingleValue(value);
 		}
-		return convertSingleValueTyped(value, declared);
+		final java.lang.Object converted = convertSingleValueTyped(value, declared);
+		// What the conversion could not turn into the declared type is refused here,
+		// not left to fail later as a ClassCastException when the collection is used.
+		// A supertype (Number, Comparable, Serializable, Temporal...) accepts it.
+		if (converted != null && !MethodType.methodType(declared).wrap().returnType().isInstance(converted)) {
+			throw new SurrealException("Cannot read the " + kindOf(value) + " value " + abbreviate(value.toString())
+					+ " as " + declared.getName());
+		}
+		return converted;
 	}
 
 	// Builds a set the declared type accepts: LinkedHashSet for Set/HashSet,

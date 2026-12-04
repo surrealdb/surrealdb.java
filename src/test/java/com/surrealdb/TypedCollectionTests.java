@@ -16,11 +16,13 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.surrealdb.pojos.ElementTypes;
 import com.surrealdb.pojos.TypedCollections;
 
 /**
@@ -126,6 +128,60 @@ public class TypedCollectionTests {
 			assertThrows(SurrealException.class,
 					() -> eval(surreal, "{ shorts: [70000] }").get(TypedCollections.class));
 			assertThrows(SurrealException.class, () -> eval(surreal, "{ times: [25h] }").get(TypedCollections.class));
+		}
+	}
+
+	private static ElementTypes read(final Surreal surreal, final String object) {
+		return eval(surreal, object).get(ElementTypes.class);
+	}
+
+	@Test
+	void optionalCollectionsTypeTheirElements() {
+		try (final Surreal surreal = connect()) {
+			final ElementTypes out = read(surreal,
+					"{ optionalBigIntegers: [1, 2], optionalInts: [1, 2], optionalIntSet: [3, 3, 4] }");
+			assertEquals(Optional.of(Arrays.asList(BigInteger.ONE, BigInteger.valueOf(2))), out.optionalBigIntegers);
+			assertEquals(Optional.of(Arrays.asList(1, 2)), out.optionalInts);
+			assertEquals(Integer.class, out.optionalInts.get().get(0).getClass());
+			assertEquals(Optional.of(new HashSet<>(Arrays.asList(3, 4))), out.optionalIntSet);
+			assertEquals(Integer.class, out.optionalIntSet.get().iterator().next().getClass());
+			assertThrows(SurrealException.class, () -> read(surreal, "{ optionalInts: [1, 2.5] }"));
+		}
+	}
+
+	@Test
+	void anElementOfTheWrongTypeIsRefused() {
+		try (final Surreal surreal = connect()) {
+			final String[] bad = {"{ ints: [1, 2.5] }", "{ longs: [1, 2.5, 3dec] }", "{ intMap: { a: 1, b: 2.5 } }",
+					"{ strings: ['a', 5] }", "{ sorted: [3, 1, 1.5] }", "{ colors: ['RED'] }", "{ colors: [1] }",
+					"{ ints: [1, 'x'] }", "{ optionalInts: [true] }", "{ strings: [18446744073709551615u64] }"};
+			for (final String object : bad) {
+				final SurrealException e = assertThrows(SurrealException.class, () -> read(surreal, object), object);
+				assertTrue(e.getMessage().contains("java.lang.") || e.getMessage().contains("Color"),
+						object + ": " + e.getMessage());
+			}
+			// What fits still converts
+			final ElementTypes ok = read(surreal, "{ ints: [1, 2, 3], longs: [1, 2], intMap: { a: 1 },"
+					+ " strings: ['a', 'b'], sorted: [3, 1, 2] }");
+			assertEquals(Arrays.asList(1, 2, 3), ok.ints);
+			assertEquals(Arrays.asList(1L, 2L), ok.longs);
+			assertEquals(Integer.valueOf(1), ok.intMap.get("a"));
+			assertEquals(Arrays.asList("a", "b"), ok.strings);
+			assertEquals(Arrays.asList(1L, 2L, 3L), new ArrayList<>(ok.sorted));
+		}
+	}
+
+	@Test
+	void supertypesStillAcceptTheirElements() {
+		try (final Surreal surreal = connect()) {
+			final ElementTypes out = read(surreal,
+					"{ numbers: [1, 2.5, 3dec, 4u8], comparables: ['a', 1], serializables: ['a', 1, 2.5],"
+							+ " charSequences: ['a', 'b'], temporals: [d\"2020-01-02T00:00:00Z\"] }");
+			assertEquals(4, out.numbers.size());
+			assertEquals(Arrays.asList("a", 1L), out.comparables);
+			assertEquals(3, out.serializables.size());
+			assertEquals(Arrays.asList("a", "b"), out.charSequences);
+			assertEquals(ZonedDateTime.class, out.temporals.get(0).getClass());
 		}
 	}
 
