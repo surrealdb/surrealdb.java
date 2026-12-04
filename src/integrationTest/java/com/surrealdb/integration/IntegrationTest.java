@@ -28,11 +28,10 @@ public class IntegrationTest {
 		}
 	}
 
-	// TODO: SurrealKV file backend triggers "Access is denied (os error 5)" on
-	// Windows CI
-	// (both temp and project dir). Skip on Windows until root cause is fixed.
+	// Runs on every OS, Windows included, so that CI opens a persistent embedded
+	// database there. SurrealKV once failed on Windows CI with "Access is denied
+	// (os error 5)"; running it again shows whether it still does on engine 4.0.
 	@Test
-	@EnabledOnOs({OS.LINUX, OS.MAC})
 	void connectSurrealKV() throws SurrealException, IOException {
 		final Path dataDir = Paths.get(System.getProperty("user.dir"), "build", "surrealkv-it",
 				"kv-" + System.nanoTime());
