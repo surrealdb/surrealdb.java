@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - 'releases/*'
   pull_request:
     branches:
       - main
+      - 'releases/*'
   workflow_dispatch:
     inputs:
       run_optional_task:
@@ -361,10 +363,11 @@ jobs:
       - aggregated-jar
       - integration-tests
     # Manual dispatch always publishes (snapshot or release, based on version in build.gradle).
-    # Push to main auto-publishes only when the version is a SNAPSHOT; releases must be triggered manually.
+    # Push to main or a releases/* branch auto-publishes only when the version is a SNAPSHOT;
+    # releases must be triggered manually.
     if: |
       (github.event_name == 'workflow_dispatch' && github.event.inputs.run_optional_task == 'true') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/releases/')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -398,7 +401,7 @@ jobs:
             echo "IS_SNAPSHOT=false" >> $GITHUB_OUTPUT
           fi
           if [[ "${{ github.event_name }}" == "push" && "$VERSION" != *-SNAPSHOT ]]; then
-            echo "Push to main but version '$VERSION' is not a SNAPSHOT — releases must be triggered manually via workflow_dispatch."
+            echo "Push to ${{ github.ref_name }} but version '$VERSION' is not a SNAPSHOT — releases must be triggered manually via workflow_dispatch."
             echo "SHOULD_PUBLISH=false" >> $GITHUB_OUTPUT
           else
             echo "SHOULD_PUBLISH=true" >> $GITHUB_OUTPUT

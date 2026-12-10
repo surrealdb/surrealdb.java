@@ -95,7 +95,7 @@ Maven:
 
 ### Snapshot release
 
-Snapshots of the next version are published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main` while `build.gradle` has a `-SNAPSHOT` version. Use them to try out unreleased changes.
+Snapshots of the next version are published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main` or a `releases/*` branch while `build.gradle` has a `-SNAPSHOT` version. Use them to try out unreleased changes.
 
 Gradle:
 
