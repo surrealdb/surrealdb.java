@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - 'releases/*'
   pull_request:
     branches:
       - main
+      - 'releases/*'
 
 permissions:
   contents: read
@@ -46,13 +48,15 @@ jobs:
       matrix:
         java: [ '8', '11', '17', '21', '25' ]
         # The server matching the embedded engine. Bump with the surrealdb crate.
-        surrealdb: [ 'v4.0.2' ]
+        surrealdb: [ 'v4.1.0' ]
         include:
-          # The 4.0 client still supports 3.x servers: latest stable patch of each 3.x minor branch.
+          # The 4.1 client still supports 4.0 and 3.x servers: latest stable patch of each minor branch.
+          - java: '17'
+            surrealdb: 'v4.0.2'
           - java: '17'
             surrealdb: 'v3.1.6'
           - java: '17'
-            surrealdb: 'v3.2.6'
+            surrealdb: 'v3.2.7'
           - java: '17'
             surrealdb: 'v3.3.5'
 

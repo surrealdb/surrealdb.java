@@ -1,7 +1,7 @@
 package com.surrealdb;
 
 /**
- * Duplicate resource (table, record, namespace, database, session).
+ * Duplicate resource (table, record, index, namespace, database, session).
  *
  * <p>
  * Details use the {@code {kind, details?}} format with variants defined in
@@ -58,5 +58,35 @@ public class AlreadyExistsException extends ServerException {
 	 */
 	public String getDatabaseName() {
 		return detailField(getDetails(), AlreadyExistsDetailKind.DATABASE, "name");
+	}
+
+	/**
+	 * Returns the unique index name, if this is a unique index violation error
+	 * (SurrealDB 4.1+).
+	 *
+	 * @return the index name, or {@code null}
+	 */
+	public String getIndexName() {
+		return detailField(getDetails(), AlreadyExistsDetailKind.INDEX, "name");
+	}
+
+	/**
+	 * Returns the conflicting indexed value formatted as SurrealQL, if this is a
+	 * unique index violation error (SurrealDB 4.1+).
+	 *
+	 * @return the conflicting value string, or {@code null}
+	 */
+	public String getIndexValue() {
+		return detailField(getDetails(), AlreadyExistsDetailKind.INDEX, "value");
+	}
+
+	/**
+	 * Returns the id of the existing record holding the conflicting value, if this
+	 * is a unique index violation error (SurrealDB 4.1+).
+	 *
+	 * @return the existing record id string, or {@code null}
+	 */
+	public String getIndexRecord() {
+		return detailField(getDetails(), AlreadyExistsDetailKind.INDEX, "record");
 	}
 }
