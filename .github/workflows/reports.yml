@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - 'releases/*'
   pull_request:
     branches:
       - main
+      - 'releases/*'
 
 permissions:
   contents: read
@@ -44,7 +46,7 @@ jobs:
       - name: Start SurrealDB
         uses: ./.github/actions/start-surrealdb
         with:
-          version: v4.0.2
+          version: v4.1.0
 
       - name: Clean
         run: ./gradlew -i clean
