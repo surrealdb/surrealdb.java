@@ -1,6 +1,8 @@
 # Changelog
 
-## [3.0.0] - 2026-12-03
+## [Unreleased]
+
+## [3.0.0] - 2026-12-04
 
 ### Migrating from 2.x
 - **`rocksdb://` is an alias of `surrealkv://`.** SurrealDB 4.0 has no RocksDB engine and treats `rocksdb://` as a deprecated name for `surrealkv://`: on a new directory it creates a SurrealKV store (a test covers it). It cannot open a RocksDB directory written by driver 2.x (see the next item), so use `surrealkv://` in new code, or `memory` for an in-memory database. CI opens a `surrealkv://` database on Linux, macOS and Windows, and the write-close-reopen tests run on Linux [#217](https://github.com/surrealdb/surrealdb.java/pull/217).

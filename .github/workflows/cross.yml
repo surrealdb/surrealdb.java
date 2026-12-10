@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - 'releases/*'
   pull_request:
     branches:
       - main
+      - 'releases/*'
   workflow_dispatch:
     inputs:
       run_optional_task:
@@ -361,10 +363,11 @@ jobs:
       - aggregated-jar
       - integration-tests
     # Manual dispatch always publishes (snapshot or release, based on version in build.gradle).
-    # Push to main auto-publishes only when the version is a SNAPSHOT; releases must be triggered manually.
+    # Push to main or a releases/<major>.<minor> branch auto-publishes only when the version is a SNAPSHOT;
+    # releases must be triggered manually.
     if: |
       (github.event_name == 'workflow_dispatch' && github.event.inputs.run_optional_task == 'true') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/releases/')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -391,34 +394,43 @@ jobs:
         id: mode
         run: |
           VERSION=$(grep '^version ' build.gradle | sed "s/version '\(.*\)'/\1/")
-          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
           if [[ "$VERSION" == *-SNAPSHOT ]]; then
-            echo "IS_SNAPSHOT=true" >> $GITHUB_OUTPUT
+            echo "IS_SNAPSHOT=true" >> "$GITHUB_OUTPUT"
           else
-            echo "IS_SNAPSHOT=false" >> $GITHUB_OUTPUT
+            echo "IS_SNAPSHOT=false" >> "$GITHUB_OUTPUT"
           fi
-          if [[ "${{ github.event_name }}" == "push" && "$VERSION" != *-SNAPSHOT ]]; then
-            echo "Push to main but version '$VERSION' is not a SNAPSHOT — releases must be triggered manually via workflow_dispatch."
-            echo "SHOULD_PUBLISH=false" >> $GITHUB_OUTPUT
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ "$GITHUB_REF_NAME" != "main" && ! "$GITHUB_REF_NAME" =~ ^releases/[0-9]+\.[0-9]+$ ]]; then
+              echo "Push to '$GITHUB_REF_NAME' is not main or a releases/<major>.<minor> branch — skipping automatic publish."
+              echo "SHOULD_PUBLISH=false" >> "$GITHUB_OUTPUT"
+            elif [[ "$VERSION" != *-SNAPSHOT ]]; then
+              echo "Push to '$GITHUB_REF_NAME' but version '$VERSION' is not a SNAPSHOT — releases must be triggered manually via workflow_dispatch."
+              echo "SHOULD_PUBLISH=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "SHOULD_PUBLISH=true" >> "$GITHUB_OUTPUT"
+            fi
           else
-            echo "SHOULD_PUBLISH=true" >> $GITHUB_OUTPUT
+            echo "SHOULD_PUBLISH=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish Jar (Maven Central)
         if: steps.mode.outputs.SHOULD_PUBLISH == 'true'
-        run: |
-          if [[ "${{ steps.mode.outputs.IS_SNAPSHOT }}" == "true" ]]; then
-            echo "Publishing SNAPSHOT ${{ steps.mode.outputs.VERSION }} to snapshots repository..."
-            ./gradlew publishAggregationToCentralSnapshots
-          else
-            echo "Publishing release ${{ steps.mode.outputs.VERSION }} to Central Portal..."
-            ./gradlew publishAggregationToCentralPortal
-          fi
         env:
+          IS_SNAPSHOT: ${{ steps.mode.outputs.IS_SNAPSHOT }}
+          VERSION: ${{ steps.mode.outputs.VERSION }}
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+        run: |
+          if [[ "$IS_SNAPSHOT" == "true" ]]; then
+            echo "Publishing SNAPSHOT $VERSION to snapshots repository..."
+            ./gradlew publishAggregationToCentralSnapshots
+          else
+            echo "Publishing release $VERSION to Central Portal..."
+            ./gradlew publishAggregationToCentralPortal
+          fi
 
       - name: Publish Jar (GitHub Packages)
         if: steps.mode.outputs.SHOULD_PUBLISH == 'true'

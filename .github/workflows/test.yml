@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - 'releases/*'
   pull_request:
     branches:
       - main
+      - 'releases/*'
 
 permissions:
   contents: read
@@ -52,7 +54,7 @@ jobs:
           - java: '17'
             surrealdb: 'v3.1.6'
           - java: '17'
-            surrealdb: 'v3.2.6'
+            surrealdb: 'v3.2.7'
           - java: '17'
             surrealdb: 'v3.3.5'
 

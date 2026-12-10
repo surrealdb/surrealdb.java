@@ -15,7 +15,7 @@
     &nbsp;
     <a href="https://surrealdb.com/docs/integration/libraries/java"><img src="https://img.shields.io/badge/docs-view-44cc11.svg?style=flat-square"></a>
     &nbsp;
-    <a href="https://pkg.go.dev/github.com/surrealdb/surrealdb.java"><img src="https://img.shields.io/maven-central/v/com.surrealdb/surrealdb?style=flat-square&label=maven&color=f58219"></a>
+    <a href="https://central.sonatype.com/artifact/com.surrealdb/surrealdb"><img src="https://img.shields.io/maven-central/v/com.surrealdb/surrealdb?style=flat-square&label=maven&color=f58219"></a>
     &nbsp;
     <a href="https://github.com/surrealdb/surrealdb.java"><img src="https://img.shields.io/badge/java-8+-f58219.svg?style=flat-square"></a>
 </p>
@@ -43,7 +43,7 @@ View the SDK documentation [here](https://surrealdb.com/docs/integration/librari
 - A thread-safe native JAVA client for SurrealDB.
 - Simple API: [see docs](https://surrealdb.com/docs/integration/libraries/java).
 - Support of 'memory' (embedded SurrealDB).
-- Support of remote connection to SurrealDB. The 3.x driver is built on SurrealDB 4.0 and works with 4.0.x servers; it is also tested against servers 3.1, 3.2 and 3.3. Stay on the 2.x driver line if you need the SurrealDB 3.x embedded engine or RocksDB.
+- Support of remote connection to SurrealDB. The 3.0.x driver is built on SurrealDB 4.0 and works with 4.0.x servers; it is also tested against servers 3.1, 3.2 and 3.3. Stay on the 2.x driver line if you need the SurrealDB 3.x embedded engine or RocksDB.
 - Embedded persistence with `surrealkv://`. SurrealDB 4.0 has no RocksDB engine: `rocksdb://` is a deprecated alias of `surrealkv://` that creates a SurrealKV store on a new directory. Databases written by driver 2.x do not open; see [Migrating an embedded database from driver 2.x](#migrating-an-embedded-database-from-driver-2x).
 - Mutable POJOs (Java 8+) and immutable `record` classes (JDK 16+) for `create` / `select`.
 - All geometry types (Point, LineString, Polygon, their multi-variants, and GeometryCollection) for reading and writing.
@@ -95,7 +95,7 @@ Maven:
 
 ### Snapshot release
 
-Snapshots of the next version are published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main` while `build.gradle` has a `-SNAPSHOT` version. Use them to try out unreleased changes; replace `X.Y.Z-SNAPSHOT` below with that version. 3.0.0 is a regular release, so use the stable release above for it.
+Snapshots of the next version are published to the [Maven Central snapshots repository](https://central.sonatype.com/repository/maven-snapshots/) on every push to `main` or a `releases/*` branch while `build.gradle` has a `-SNAPSHOT` version. Use them to try out unreleased changes.
 
 Gradle:
 
@@ -109,7 +109,7 @@ repositories {
 }
 
 ext {
-    surrealdbVersion = "X.Y.Z-SNAPSHOT"
+    surrealdbVersion = "3.0.1-SNAPSHOT"
 }
 
 dependencies {
@@ -132,7 +132,7 @@ Maven:
 <dependency>
     <groupId>com.surrealdb</groupId>
     <artifactId>surrealdb</artifactId>
-    <version>X.Y.Z-SNAPSHOT</version>
+    <version>3.0.1-SNAPSHOT</version>
 </dependency>
 ```
 
