@@ -152,6 +152,7 @@ public class ErrorTests {
 		assertEquals("Session", AlreadyExistsDetailKind.SESSION);
 		assertEquals("Table", AlreadyExistsDetailKind.TABLE);
 		assertEquals("Record", AlreadyExistsDetailKind.RECORD);
+		assertEquals("Index", AlreadyExistsDetailKind.INDEX);
 		assertEquals("Namespace", AlreadyExistsDetailKind.NAMESPACE);
 		assertEquals("Database", AlreadyExistsDetailKind.DATABASE);
 	}
@@ -677,6 +678,23 @@ public class ErrorTests {
 		inner.put("name", "db1");
 		AlreadyExistsException e = new AlreadyExistsException("duplicate database", nf("Database", inner), null);
 		assertEquals("db1", e.getDatabaseName());
+		assertNull(e.getIndexName());
+		assertNull(e.getIndexValue());
+		assertNull(e.getIndexRecord());
+	}
+
+	@Test
+	void alreadyExistsIndexNewFormat() {
+		Map<String, java.lang.Object> inner = new LinkedHashMap<>();
+		inner.put("name", "uniq_email");
+		inner.put("value", "'a@example.com'");
+		inner.put("record", "user:1");
+		AlreadyExistsException e = new AlreadyExistsException("duplicate index entry", nf("Index", inner), null);
+		assertEquals("uniq_email", e.getIndexName());
+		assertEquals("'a@example.com'", e.getIndexValue());
+		assertEquals("user:1", e.getIndexRecord());
+		assertNull(e.getRecordId());
+		assertNull(e.getTableName());
 	}
 
 	// ========================================================================
@@ -852,6 +870,18 @@ public class ErrorTests {
 		AlreadyExistsException e = new AlreadyExistsException("duplicate table", of("Table", inner), null);
 		assertEquals("users", e.getTableName());
 		assertNull(e.getRecordId());
+	}
+
+	@Test
+	void alreadyExistsIndexOldFormat() {
+		Map<String, java.lang.Object> inner = new LinkedHashMap<>();
+		inner.put("name", "uniq_email");
+		inner.put("value", "'a@example.com'");
+		inner.put("record", "user:1");
+		AlreadyExistsException e = new AlreadyExistsException("duplicate index entry", of("Index", inner), null);
+		assertEquals("uniq_email", e.getIndexName());
+		assertEquals("'a@example.com'", e.getIndexValue());
+		assertEquals("user:1", e.getIndexRecord());
 	}
 
 	// ========================================================================

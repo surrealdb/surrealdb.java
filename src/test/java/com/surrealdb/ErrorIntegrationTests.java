@@ -81,4 +81,25 @@ public class ErrorIntegrationTests {
 			}
 		}
 	}
+
+	@Test
+	void uniqueIndexViolationIsAlreadyExistsException() {
+		try (Surreal surreal = new Surreal()) {
+			surreal.connect("memory").useNs("test_ns").useDb("test_db");
+			surreal.query("DEFINE TABLE user SCHEMALESS; DEFINE INDEX uniq_email ON user FIELDS email UNIQUE;");
+			surreal.query("CREATE user:1 SET email = 'a@example.com';");
+			try {
+				Response response = surreal.query("CREATE user:2 SET email = 'a@example.com';");
+				response.take(0);
+				fail("Expected an AlreadyExistsException for duplicate unique index entry");
+			} catch (AlreadyExistsException e) {
+				assertEquals(ErrorKind.ALREADY_EXISTS, e.getKindEnum());
+				assertEquals("uniq_email", e.getIndexName());
+				assertNotNull(e.getIndexValue());
+				assertTrue(e.getIndexValue().contains("a@example.com"),
+						"Expected index value to contain 'a@example.com', got: " + e.getIndexValue());
+				assertEquals("user:1", e.getIndexRecord());
+			}
+		}
+	}
 }

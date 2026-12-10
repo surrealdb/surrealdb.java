@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Upgrade embedded engine and SDK to SurrealDB 4.1.0 (including `surrealdb-cbor`, SurrealKV 1.4.0, and SurrealMX 1.4.0) [#223](https://github.com/surrealdb/surrealdb.java/pull/223).
+- Expose SurrealDB 4.1's `AlreadyExistsDetailKind.INDEX` detail kind and `AlreadyExistsException.getIndexName()`, `getIndexValue()`, and `getIndexRecord()` accessors for unique index violations [#223](https://github.com/surrealdb/surrealdb.java/pull/223).
+- Test CI against SurrealDB `v4.1.0` across JDK 8–25, keeping `v4.0.2`, `v3.1.6`, `v3.2.7`, and `v3.3.5` in the server compatibility matrix, and run CI/snapshot publishing on `releases/*` branches [#223](https://github.com/surrealdb/surrealdb.java/pull/223).
+
 ## [3.0.0] - 2026-12-04
 
 ### Migrating from 2.x
